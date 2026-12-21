@@ -1,14 +1,36 @@
-# ZMesh — Hardware-Agnostic Modular Wi-Fi Mesh Controller, Seamless Roaming Engine & LuCI UI
+# ZMesh — Cross-Vendor Wi-Fi Mesh Controller & 802.11k/v/r Seamless Roaming Engine
 
 [简体中文](README.md) | **English**
 
 [![License: GPL-2.0-only](https://img.shields.io/badge/License-GPL--2.0--only-blue.svg)](LICENSE)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10%20%7C%2025.12-00B5E2.svg)](https://openwrt.org/)
 [![C11 POSIX](https://img.shields.io/badge/C-POSIX%20C11-555555.svg)](#architecture)
+[![Protocols](https://img.shields.io/badge/Protocols-7%20Modular%20Backends-2EA44F.svg)](#supported-vendors--mesh-protocols)
+[![Zero NPU](https://img.shields.io/badge/Hardware-Zero%20NPU%20Lock--in-F59E0B.svg)](#core-capability-matrix)
 
-**ZMesh** is a pure POSIX C11 heterogeneous Wi-Fi Mesh control plane and OpenWrt LuCI management suite completely decoupled from vendor-specific SoCs, proprietary NPU offloads, and closed-source kernel modules. It runs **out of the box on any standard OpenWrt router**, natively supports **Controller self-managed local Wi-Fi**, and unifies multi-vendor/heterogeneous satellite onboarding with 802.11k/v/r seamless roaming.
+> **Break Vendor Lock-In: Turn Any Standard OpenWrt Router into a Single Unified Mesh Controller Across Brands.**  
+> Zero proprietary NPU, zero closed-source kernel modules, and **no flashing required on supported OEM satellites** — natively orchestrate **TP-Link EasyMesh/TPDS**, **ASUS AiMesh**, **QWRT QMesh**, **ZTE OEM**, **Stock OpenWrt / ImmortalWrt**, and **WFA EasyMesh R1–R3+** alongside your main router's own Wi-Fi under one **802.11k/v/r seamless roaming** network and modern **LuCI dashboard**.
 
-By separating the control plane into the **Controller Daemon (`zmeshd`)**, **Local `hostapd` Control Bridge (`zmeshd_local_hapd`)**, **3-Layer Seamless Roaming Engine (`zmeshd_datapath` + `zmeshd_roam`)**, and **Prunable Hybrid Protocol Translator (`zmeshd-ir`)**, a single standard OpenWrt router simultaneously acts as both its own local Wi-Fi controller and a multi-protocol Mesh controller — managing EasyMesh, OEM, OpenWrt/QWRT, and ASUS AiMesh satellites via zero-injection/native protocols or pairing with the lightweight [`zmesh-agent`](https://github.com/fxfall/zmesh-agent) micro-agent.
+---
+
+## Supported Vendors & Mesh Protocols
+
+| Vendor / Firmware Ecosystem | Mesh Protocol Type | Onboarding Mode | Module | Key Capabilities |
+| :--- | :--- | :---: | :---: | :--- |
+| **TP-Link / Mercusys** | **TP-Link EasyMesh / TPDS**<br>(`OUI 00:0A:EB`) | **Stock Firmware · Native OEM** | `tplink_tpds` | Full 8-step WSC M1–M8 onboarding, 4-way pairwise handshake, AES-128-CCM encrypted CMDU channel, live topology/STA/RSSI polling, remote LED/channel/Tx-power/reboot, 802.11v steering (`0x4A`) & client kick/ACL (`0x49`) |
+| **ASUS / QWRT (QMesh)** | **ASUS AiMesh / QWRT QMesh**<br>(`OUI F8:32:E4`) | **Zero-Injection · Agentless** | `aimesh` | `0x88CC` LLDP + `UDP 9999` discovery + `TCP/UDP 7788 cfg_mnt` RSA-2048/AES-256-ECB encrypted onboarding, Wi-Fi sync, client reporting, RAST roaming steering & remote maintenance |
+| **Standard OpenWrt / ImmortalWrt / QWRT** | **Native OpenWrt RPC (LLDP + ubus)**<br>(`nl80211` / `qcawificfg80211` / `mtwifi`) | **Zero-Injection · Agentless** | `owrt_ubus` | Requires zero binaries on target routers: `0x88CC` LLDP discovery + `uhttpd-mod-ubus` management, `uci.apply` 2PC lockout-safe sync, multi-driver STA telemetry & `hostapd` 802.11v BTM steering |
+| **ZTE** | **ZTE OEM EasyMesh Extension**<br>(`OUI 00:19:C6`) | **Stock Firmware · Native OEM** | `zte_oem` | Wire-level IEEE 1905.1 TLV `0x0B` translation (zero proprietary NPU dependency) for ZTE OEM EasyMesh satellite discovery, onboarding, and topology coordination |
+| **Commercial EasyMesh Vendors**<br>*(H3C / Ruijie / Netgear / Tenda / ISP Routers / prplMesh, etc.)* | **WFA EasyMesh R1–R3+**<br>(IEEE 1905.1a + WSC 2.0) | **Standard Native** | `easymesh` | Standard 1905.1a CMDU discovery & topology queries, RFC 3526 DH-1536 + AES-128-CBC WSC M1–M2 auto-provisioning, and standard 802.11v Client Steering (`0x8014`) |
+| **Heterogeneous Proprietary-Driver & OpenWrt Satellites**<br>*(Qualcomm QSDK 12.x / MediaTek `mtwifi`/`mt_dbdc` / Airoha `AN7581` / any OpenWrt)* | **EasyMesh R2 + `ZMesh-Ext v1`**<br>(`OUI 02:5A:4D` + `ZML2` + UDP `19051`) | **Micro-Agent Deep Sync**<br>([`zmesh-agent`](https://github.com/fxfall/zmesh-agent)) | `zmesh_ext` / `zml2` | **Recommended replacement for `prplMesh`**: ~130 KiB zero-dep static C11 binary, works with stock `wpad-basic-*`, Canonical IR multi-SSID/Guest/IoT/ACL delta sync, 802.11k `0x0A` neighbor injection, 802.11r `0x0B` deterministic FT-SAE keys, `0x09 ROAM_FLUSH` ghost-STA eviction & detached `setsid()` 2PC rollback |
+| **Controller Local Wi-Fi (`slot=0`)** | **OpenWrt Local `mac80211` / `hostapd`**<br>(2.4G / 5G / 6G Tri-Band) | **Built-in Local Control** | `zmeshd_local_hapd` + `sync-local-wifi` | Automatically enables factory-disabled OpenWrt radios, syncs primary/Guest/IoT/ACL/per-node overrides, bridges `/var/run/hostapd` directly into the unified 11k neighbor pool & 11v/11r cross-vendor roaming |
+
+### Why ZMesh?
+
+- **True Multi-Vendor Mix & Match**: Run standard OpenWrt as your main router while reusing existing TP-Link EasyMesh, ASUS AiMesh, QWRT QMesh, ZTE, or ISP EasyMesh routers as satellites — one SSID, one LuCI dashboard, one roaming domain.
+- **Zero Hardware Lock-In, Controller Self-Manages Its Own Wi-Fi**: Pure POSIX C11 with zero SoC or proprietary NPU coupling. Any x86/ARM/MIPS OpenWrt (23.05 / 24.10 / 25.12) router simultaneously manages its own local Wi-Fi and acts as a multi-protocol Mesh controller, with automatic mutual-exclusion yield against local `zmesh-agent`.
+- **3-Layer Seamless Roaming Engine (L0 + L1 + L2)**: Pure Linux `NETLINK_ROUTE` + `<40 µs` `RTM_DELNEIGH` + anti-poisoning RARP eliminates post-roam packet blackholes; exact-SSID 802.11k neighbor aggregation, tri-state 802.11r auto-fallback with deterministic FT-SAE keys, two-stage 802.11v BTM steering, and anti-ping-pong hysteresis.
+- **Prunable & Ultra-Lightweight**: All 7 protocol modules support both compile-time static pruning (`--gc-sections` physically strips unselected modules and crypto primitives) and runtime `.so` dynamic loading.
 
 ---
 

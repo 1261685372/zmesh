@@ -1,14 +1,36 @@
-# ZMesh — 硬件无关模块化 Wi-Fi Mesh 控制端、无缝漫游引擎与 LuCI 管理界面
+# ZMesh — 打破品牌围墙的跨厂商 Wi-Fi Mesh 控制端与 802.11k/v/r 无缝漫游引擎
 
 **简体中文** | [English](README_EN.md)
 
 [![License: GPL-2.0-only](https://img.shields.io/badge/License-GPL--2.0--only-blue.svg)](LICENSE)
 [![OpenWrt](https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10%20%7C%2025.12-00B5E2.svg)](https://openwrt.org/)
 [![C11 POSIX](https://img.shields.io/badge/C-POSIX%20C11-555555.svg)](#架构设计)
+[![Protocols](https://img.shields.io/badge/Protocols-7%20Modular%20Backends-2EA44F.svg)](#支持的厂商与-mesh-协议类型)
+[![Zero NPU](https://img.shields.io/badge/Hardware-Zero%20NPU%20Lock--in-F59E0B.svg)](#核心功能矩阵)
 
-**ZMesh** 是一套完全脱离特定芯片、专有 NPU 卸载与厂商闭源内核依赖的纯 POSIX C11 异构 Wi-Fi Mesh 控制平面与 OpenWrt LuCI 管理套件，**标准 OpenWrt 路由器开箱即用**，并原生支持**主控路由自管本机 Wi-Fi**与跨品牌/异构子节点的统一组网和 802.11k/v/r 无缝漫游。
+> **用一台普通 OpenWrt 路由器，把家里不同品牌的路由器组进同一张无缝漫游 Mesh 网。**  
+> 无需专有 NPU、无需厂商闭源内核、甚至**无需给旧路由刷机或装插件**——原生直连 **TP-Link 易展 (TPDS)**、**华硕 AiMesh**、**QWRT QMesh**、**中兴 OEM**、**原版 OpenWrt / ImmortalWrt** 与 **WFA EasyMesh R1–R3+**，同时直接接管主路由自身 Wi-Fi，提供全网统一的 **802.11k/v/r 无缝漫游** 与现代 **LuCI 可视化管理界面**。
 
-通过将控制端解耦为 **主控守护进程 (`zmeshd`)**、**本机 `hostapd` 控制桥 (`zmeshd_local_hapd`)**、**三层无缝漫游引擎 (`zmeshd_datapath` + `zmeshd_roam`)** 与 **可裁剪混合协议翻译引擎 (`zmeshd-ir`)**，ZMesh 在一台普通 OpenWrt 路由器上即可同时承担“本机 Wi-Fi 主控 + 多协议 Mesh 控制器”双重职责，既能以零注入/原厂协议直接纳管主流 EasyMesh、OEM、OpenWrt/QWRT 及华硕 AiMesh 子节点，也可按需对接轻量化受控代理 `zmesh-agent`。
+---
+
+## 支持的厂商与 Mesh 协议类型
+
+| 厂商 / 固件生态 | Mesh 协议类型 | 接入方式 | 协议模块 | 核心支持能力 |
+| :--- | :--- | :---: | :---: | :--- |
+| **TP-Link / 水星 (Mercusys)** | **TP-Link 易展 / EasyMesh (TPDS)**<br>(`OUI 00:0A:EB`) | **免刷机·原厂协议直连** | `tplink_tpds` | 完整 8 步 WSC M1–M8 配网、4-Way 密钥握手、AES-128-CCM 加密隧道、拓扑/终端/信号采集、远程 LED/信道/功率/重启、802.11v 漫游引导 (`0x4A`) 与终端踢除 (`0x49`) |
+| **华硕 ASUS / QWRT (QMesh)** | **ASUS AiMesh / QWRT QMesh**<br>(`OUI F8:32:E4`) | **零注入·免改固件** | `aimesh` | `0x88CC` LLDP + `UDP 9999` 自动发现 + `TCP/UDP 7788 cfg_mnt` RSA-2048/AES-256-ECB 加密配网、无线同步、终端上报、RAST 漫游引导与远程运维 |
+| **标准 OpenWrt / ImmortalWrt / QWRT** | **OpenWrt 原生远控 (LLDP + ubus)**<br>(`nl80211` / `qcawificfg80211` / `mtwifi`) | **零注入·免装插件** | `owrt_ubus` | 无需在子节点安装任何二进制：`0x88CC` LLDP 发现 + `uhttpd-mod-ubus` 纳管、`uci.apply` 2PC 防失联同步、多驱动终端遥测与 `hostapd` 802.11v BTM 引导 |
+| **中兴 ZTE** | **ZTE OEM EasyMesh 扩展**<br>(`OUI 00:19:C6`) | **免刷机·原厂协议直连** | `zte_oem` | IEEE 1905.1 TLV `0x0B` 线缆级扩展翻译（纯协议实现，零专有 NPU 耦合），支持中兴系 EasyMesh 路由纳管与拓扑协同 |
+| **主流商用 EasyMesh 品牌**<br>*(H3C / 锐捷 / 网件 / 腾达 / 运营商定制 / prplMesh 等)* | **WFA EasyMesh R1–R3+**<br>(IEEE 1905.1a + WSC 2.0) | **标准协议原生直连** | `easymesh` | 标准 1905.1a CMDU 发现与拓扑查询、RFC 3526 DH-1536 + AES-128-CBC WSC M1–M2 自动配网、标准 802.11v Client Steering (`0x8014`) |
+| **异构闭源驱动 / 标准 OpenWrt 子节点**<br>*(高通 QSDK 12.x / 联发科 `mtwifi`/`mt_dbdc` / Airoha `AN7581` / 任意 OpenWrt)* | **EasyMesh R2 + `ZMesh-Ext v1`**<br>(`OUI 02:5A:4D` + `ZML2` + UDP `19051`) | **微代理深度协同**<br>([`zmesh-agent`](https://github.com/fxfall/zmesh-agent)) | `zmesh_ext` / `zml2` | **推荐取代 `prplMesh`**：~130 KiB 零依赖静态 C11 单文件、兼容默认 `wpad-basic-*`、Canonical IR 多网/Guest/IoT/ACL 增量同步、802.11k `0x0A` 邻区注入、802.11r `0x0B` 确定性 FT-SAE 密钥、`0x09 ROAM_FLUSH` 幽灵终端秒清与 `setsid()` 2PC 死人开关回滚 |
+| **主控路由器本机 Wi-Fi (`slot=0`)** | **OpenWrt 本地 `mac80211` / `hostapd`**<br>(2.4G / 5G / 6G 三频) | **主控原生自管** | `zmeshd_local_hapd` + `sync-local-wifi` | 标准 OpenWrt 开箱自动拉起出厂禁用射频并同步主网/访客/IoT/ACL/单机信道功率，直连 `/var/run/hostapd` 与全网异构子节点共享 11k 邻区池与 11v/11r 互漫游 |
+
+### 四大核心亮点
+
+- **真正跨品牌混组**：客厅用标准 OpenWrt 做主控，卧室接 TP-Link 易展、书房接华硕 AiMesh、阳台接旧 QWRT 或运营商 EasyMesh 路由——统一 SSID、统一管理界面、统一跨节点漫游，告别“换路由必须全家桶”的厂商绑定。
+- **主控一台搞定（零 NPU 依赖）**：纯 POSIX C11 编写，彻底剥离特定 SoC 与专有 NPU 依赖；任意 x86/ARM/MIPS 标准 OpenWrt（23.05 / 24.10 / 25.12）均可同时充当 **本机 Wi-Fi 主控 + 多协议 Mesh 控制器**，并与本机 `zmesh-agent` 自动互斥防冲突。
+- **三层无缝漫游引擎（L0 + L1 + L2）**：纯 Linux 内核 `NETLINK_ROUTE` + `<40μs` `RTM_DELNEIGH` + 防反向投毒 RARP 实现亚毫秒零黑洞切换；按 exact-SSID 聚合 802.11k 邻区、三态 802.11r 自动避让与确定性 FT-SAE 密钥同步、两阶段 802.11v BTM 引导与零乒乓防抖。
+- **极致轻量化与可裁剪架构**：7 个协议模块全部支持编译期静态裁剪（`--gc-sections` 物理剥离未选协议与密码学代码）与运行时独立 `.so` 动态加载，同时提供零注入与微代理双路线覆盖存量与异构设备。
 
 ---
 
