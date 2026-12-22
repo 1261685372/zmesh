@@ -225,7 +225,7 @@ define Build/Compile
 		-o $(PKG_BUILD_DIR)/zmesh-upgrade
 	$(foreach m,$(DYN_MODS),$(TARGET_CC) $(TARGET_CPPFLAGS) $(TARGET_CFLAGS) -fPIC -shared \
 		$(PKG_BUILD_DIR)/src/modules/proto_$(m).c \
-		-L$(PKG_BUILD_DIR) -lzmeshd_ir \
+		-L$(PKG_BUILD_DIR) -lzmeshd_ir $(TARGET_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/mod_$(m).so && ) true
 endef
 
