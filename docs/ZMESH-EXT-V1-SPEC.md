@@ -57,7 +57,7 @@ All `ZMesh-Ext v1` payloads are carried inside standard **IEEE 1905.1 Vendor Spe
 | SubType | Name | Carrier CMDU (`msg_type`) | Direction | Payload Layout |
 | :--- | :--- | :--- | :--- | :--- |
 | `0x01` | `EXT_CAPS` | `0x0000` (Discovery), `0x0003` (Topo Resp), `0x0007`/`0x0008` (Autocfg) | Both | `BE32 caps_bitmap` + `U8 role` + `U8 proto_mode` + `U8 backend_len` + `backend_id[...]` |
-| `0x02` | `EXT_INTENT_DELTA` | `0x0004` (Vendor Specific) / `0x000A` (Renew) | Controller -> Agent | `BE32 tx_id` + `U8 akm_mask` + `U8 ch_2g` + `U8 ch_5g` + `U8 roam_flags` + `U8 ssid_len` + `ssid` + `U8 psk_len` + `psk` |
+| `0x02` | `EXT_INTENT_DELTA` | `0x0004` (Vendor Specific) / `0x000A` (Renew) | Controller -> Agent | `BE32 tx_id` + `U8 akm_mask` + `U8 ch_2g` + `U8 ch_5g` + `U8 roam_flags` + `U8 ssid_len` + `ssid` + `U8 psk_len` + `psk` [+ optional per-band section, see §3.1] |
 | `0x03` | `EXT_2PC_CTRL` | `0x0004` (Vendor Specific) | Both | `BE32 tx_id` + `U8 phase` (`1=PREPARE, 2=ACK, 3=COMMIT, 4=ROLLBACK, 5=NACK`) + `U8 err_code` + `BE16 deadline_sec` |
 | `0x04` | `EXT_ROAM_STEER` | `0x8014` (Client Steer) / `0x0004` | Controller -> Agent | `U8 sta_mac[6]` + `U8 dst_bssid[6]` + `U8 dst_ch` + `U8 flags` + `BE16 disassoc_timer` |
 | `0x05` | `EXT_TELEMETRY` | `0x0003` (Topo Resp) / `0x0004` | Agent -> Controller | `U8 radio_count` + `U8 sta_count` + `BE16 chan_util` + `S8 min_rcpi` + `U8 link_tier` + `BE32 uptime_s` |
@@ -75,6 +75,43 @@ All `ZMesh-Ext v1` payloads are carried inside standard **IEEE 1905.1 Vendor Spe
 | 5 | `0x00000020` | Multi-SSID / VLAN / WPA3-SAE / MLO Intent Support |
 | 6 | `0x00000040` | UDP Fallback Transport (`19051`) Enabled |
 | 7 | `0x00000080` | Controller `zmeshd-ir` Enhanced Translator Ready |
+
+### 3.1 `EXT_INTENT_DELTA` Optional Per-Band Section (split-band)
+
+When the controller operates in split-band mode (`smart_connect = 0`, i.e. the
+2.4 GHz and 5 GHz radios carry **different** SSID / passphrase / AKM), the
+fixed-prefix credentials alone are not enough: a legacy agent would smear the
+primary (2.4 GHz) SSID and passphrase over *every* radio and clobber the 5 GHz
+configuration. To convey the per-band credentials without breaking older
+peers, the controller **appends** an optional section after the PSK:
+
+```text
+  U8  n_bands                       number of per-band blocks (1..3)
+  repeat n_bands times:
+      U8  band_bit                  0 = 2.4 GHz, 1 = 5 GHz, 2 = 6 GHz
+      U8  ssid_len
+      ssid[ssid_len]
+      U8  psk_len
+      psk[psk_len]
+      U8  akm_mask                  0 = inherit the intent-wide akm_mask
+```
+
+Compatibility rules:
+
+- **New controller -> old agent:** the section is trailing data. The legacy
+  parser consumes exactly the fixed prefix (it validates minimum length only)
+  and ignores the remainder, so behaviour is identical to before (single
+  credential applied to all bands). No regression.
+- **Old controller -> new agent:** no trailing bytes are present, so the new
+  agent sees `n_bands = 0` and takes the legacy single-credential path.
+- **New controller -> new agent:** the agent applies each block only to the
+  radio matching `band_bit` (via `band_mask = 1 << band_bit`), leaving the
+  other band untouched.
+- The section is emitted **only** when `split_band` is set; single-SSID
+  (smart-connect) intents keep the exact historical byte layout.
+- A malformed or truncated section degrades gracefully: the agent stops
+  parsing, keeps the blocks decoded so far (possibly none) and falls back to
+  the legacy single-credential behaviour.
 
 ---
 

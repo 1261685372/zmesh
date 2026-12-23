@@ -219,7 +219,10 @@ zmesh_err_t zmesh_ext_put_caps(struct zmesh_cmdu_writer *w,
 zmesh_err_t zmesh_ext_put_intent(struct zmesh_cmdu_writer *w,
 				 const struct zmesh_intent_ir *intent, uint8_t flags)
 {
-	uint8_t body[12 + 32 + 64];
+	/* Fixed part (tx_id 4 + akm/ch2g/ch5g/roam 4) + SSID(1+32) + PSK(1+64)
+	 * + optional per-band section (n_bands + 2 x {band + SSID(1+32) +
+	 * PSK(1+64) + akm}) for split-band credentials. */
+	uint8_t body[8 + 33 + 65 + 1 + 2U * (1 + 33 + 65 + 1)];
 	size_t slen, plen;
 	uint8_t rflags = 0U;
 	size_t off = 0U;
@@ -252,6 +255,52 @@ zmesh_err_t zmesh_ext_put_intent(struct zmesh_cmdu_writer *w,
 	if (plen > 0U) {
 		memcpy(body + off, intent->passphrase, plen);
 		off += plen;
+	}
+
+	/* Optional per-band credential section (ZMesh-Ext v1.3): only emitted
+	 * for split-band intents so band-specific SSID/PSK/AKM reach the peer
+	 * instead of being smeared as the primary (2.4 GHz) credentials on
+	 * every radio. Legacy peers parse the fixed prefix, ignore the
+	 * appended bytes and behave exactly as before; peers on old
+	 * controllers see no section and keep the single-credential path. */
+	if (intent->split_band) {
+		const char *bssid[2];
+		const char *bpass[2];
+		uint8_t  bakm[2];
+		uint8_t  nband = 1U;
+		uint8_t  bi;
+
+		bssid[0] = intent->ssid;
+		bpass[0] = intent->passphrase;
+		bakm[0]  = intent->akm_mask;
+		if (intent->ssid_5g[0] != '\0') {
+			bssid[1] = intent->ssid_5g;
+			bpass[1] = intent->passphrase_5g;
+			bakm[1]  = intent->akm_mask_5g ? intent->akm_mask_5g : intent->akm_mask;
+			nband = 2U;
+		} else if (intent->ssid_5gh[0] != '\0') {
+			bssid[1] = intent->ssid_5gh;
+			bpass[1] = intent->passphrase_5gh;
+			bakm[1]  = intent->akm_mask_5gh ? intent->akm_mask_5gh : intent->akm_mask;
+			nband = 2U;
+		}
+		body[off++] = nband;
+		for (bi = 0U; bi < nband; ++bi) {
+			body[off++] = bi; /* band_bit: 0=2.4G, 1=5G */
+			slen = strnlen(bssid[bi], 32U);
+			body[off++] = (uint8_t)slen;
+			if (slen > 0U) {
+				memcpy(body + off, bssid[bi], slen);
+				off += slen;
+			}
+			plen = strnlen(bpass[bi], 64U);
+			body[off++] = (uint8_t)plen;
+			if (plen > 0U) {
+				memcpy(body + off, bpass[bi], plen);
+				off += plen;
+			}
+			body[off++] = bakm[bi];
+		}
 	}
 	return put_ext_tlv(w, ZMESH_EXT_SUB_INTENT_DELTA, flags, body, (uint16_t)off);
 }
