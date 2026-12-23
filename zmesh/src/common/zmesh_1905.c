@@ -2866,3 +2866,54 @@ zmesh_err_t zmesh_ext_parse_ft_config(const uint8_t *payload, size_t len,
 	out->ft_flags = payload[3];
 	return ZMESH_OK;
 }
+
+/*
+ * ZMesh-Ext SubType 0x0C (ZMESH_EXT_SUB_RADIO_CFG)
+ *   body: band_bit(1) + mask(1) + channel(1) + htmode_len(1) + [htmode]
+ *   channel=0 means auto (agent removes the channel UCI option); htmode_len=0
+ *   with HAS_HTMODE set, or htmode=="auto", means remove the htmode option.
+ *   Unknown to old agents: they skip subtype bytes they do not know, so this
+ *   stays backward compatible in both directions.
+ */
+zmesh_err_t zmesh_ext_put_radio_cfg(struct zmesh_cmdu_writer *w,
+				    const struct zmesh_ext_radio_cfg_msg *msg,
+				    uint8_t flags)
+{
+	uint8_t body[4 + 16];
+	uint16_t hlen;
+
+	if (!w || !msg)
+		return ZMESH_ERR_INVAL;
+	if (msg->htmode_len > 15U)
+		return ZMESH_ERR_INVAL;
+	body[0] = msg->band_bit;
+	body[1] = msg->mask;
+	body[2] = msg->channel;
+	body[3] = msg->htmode_len;
+	hlen = msg->htmode_len;
+	if (hlen > 0U)
+		memcpy(body + 4, msg->htmode, hlen);
+	return put_ext_tlv(w, ZMESH_EXT_SUB_RADIO_CFG, flags, body,
+			   (uint16_t)(4U + hlen));
+}
+
+zmesh_err_t zmesh_ext_parse_radio_cfg(const uint8_t *payload, size_t len,
+				      struct zmesh_ext_radio_cfg_msg *out)
+{
+	uint16_t hlen;
+
+	if (!payload || !out || len < 4U)
+		return ZMESH_ERR_PARSE;
+	hlen = payload[3];
+	if (hlen > 15U || 4U + (size_t)hlen > len)
+		return ZMESH_ERR_PARSE;
+	memset(out, 0, sizeof(*out));
+	out->band_bit   = payload[0];
+	out->mask       = payload[1];
+	out->channel    = payload[2];
+	out->htmode_len = (uint8_t)hlen;
+	if (hlen > 0U)
+		memcpy(out->htmode, payload + 4, hlen);
+	out->htmode[hlen] = '\0';
+	return ZMESH_OK;
+}

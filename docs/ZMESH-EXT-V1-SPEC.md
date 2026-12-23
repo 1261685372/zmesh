@@ -62,6 +62,7 @@ All `ZMesh-Ext v1` payloads are carried inside standard **IEEE 1905.1 Vendor Spe
 | `0x04` | `EXT_ROAM_STEER` | `0x8014` (Client Steer) / `0x0004` | Controller -> Agent | `U8 sta_mac[6]` + `U8 dst_bssid[6]` + `U8 dst_ch` + `U8 flags` + `BE16 disassoc_timer` |
 | `0x05` | `EXT_TELEMETRY` | `0x0003` (Topo Resp) / `0x0004` | Agent -> Controller | `U8 radio_count` + `U8 sta_count` + `BE16 chan_util` + `S8 min_rcpi` + `U8 link_tier` + `BE32 uptime_s` |
 | `0x06` | `EXT_AUTH_MAC` | Any signed CMDU | Both | `BE32 seq` + `U8 nonce[8]` + `U8 hmac_sha256_128[16]` |
+| `0x0C` | `EXT_RADIO_CFG` | `0x0004` (Vendor Specific) | Controller -> Agent | `U8 band_bit` + `U8 mask` + `U8 channel` + `U8 htmode_len` + `htmode[htmode_len]` (see §3.2) |
 
 ### Capability Bitmap (`caps_bitmap` in `EXT_CAPS`)
 
@@ -112,6 +113,42 @@ Compatibility rules:
 - A malformed or truncated section degrades gracefully: the agent stops
   parsing, keeps the blocks decoded so far (possibly none) and falls back to
   the legacy single-credential behaviour.
+
+### 3.2 `EXT_RADIO_CFG` Per-Band Channel / htmode Configuration
+
+The controller uses this subtype to push a single per-band radio setting
+(channel and/or htmode) to an agent without touching the credential intent.
+It is emitted in reaction to a `radio_cfg` node action (LuCI / RPC) and is
+carried inside a `0x0004` (Vendor Specific) CMDU:
+
+```text
+  U8  band_bit                  0 = 2.4 GHz, 1 = 5 GHz, 2 = 6 GHz
+  U8  mask                      bit0 = channel present, bit1 = htmode present,
+                                bits 2..7 reserved (must be 0)
+  U8  channel                   0 = auto (agent removes the channel option)
+  U8  htmode_len                0..15
+  htmode[htmode_len]            e.g. "HE40"; absent when htmode_len = 0
+```
+
+Semantics:
+
+- `channel = 0` means *auto*: the agent removes the `channel` UCI option so
+  the driver picks the channel.
+- `htmode_len = 0` with `mask` bit1 set, or `htmode = "auto"`, means *remove*
+  the `htmode` option (driver default bandwidth).
+- Minimum body is 4 bytes; `htmode` is validated agent-side to `[A-Za-z0-9-]`.
+- Applying is idempotent: an agent whose current configuration already matches
+  the request performs no UCI write and no Wi-Fi reload.
+
+Compatibility rules:
+
+- **New controller -> old agent:** subtype byte `0x0C` is unknown, so the
+  legacy agent's subtype dispatch ignores the TLV and the CMDU stays valid
+  framing. No regression.
+- **Old controller -> new agent:** the subtype is never emitted, so the new
+  agent's handler simply never fires. No behaviour change.
+- Radio configuration is applied independently of the last applied intent: it
+  does not arm the 2PC dead-man switch and does not modify `EXT_INTENT_DELTA`.
 
 ---
 

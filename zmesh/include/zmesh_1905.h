@@ -110,7 +110,8 @@ typedef enum {
 	ZMESH_EXT_SUB_SERIAL        = 0x08,
 	ZMESH_EXT_SUB_ROAM_FLUSH    = 0x09,
 	ZMESH_EXT_SUB_NEIGHBOR_LIST = 0x0A,
-	ZMESH_EXT_SUB_FT_CONFIG     = 0x0B
+	ZMESH_EXT_SUB_FT_CONFIG     = 0x0B,
+	ZMESH_EXT_SUB_RADIO_CFG     = 0x0C
 } zmesh_ext_subtype_t;
 
 #define ZMESH_EXT_CAP_EASYMESH_R2       (1U << 0)
@@ -476,6 +477,24 @@ zmesh_err_t zmesh_ext_put_ft_config(struct zmesh_cmdu_writer *w,
 				    uint8_t flags);
 zmesh_err_t zmesh_ext_parse_ft_config(const uint8_t *payload, size_t len,
 				      struct zmesh_ext_ft_config_msg *out);
+
+/* ZMesh-Ext SubType 0x0C: per-band radio channel/htmode config (controller -> agent) */
+#define ZMESH_EXT_RCFG_HAS_CHANNEL 0x01U /* bit0: channel field is present */
+#define ZMESH_EXT_RCFG_HAS_HTMODE  0x02U /* bit1: htmode field is present */
+
+struct zmesh_ext_radio_cfg_msg {
+	uint8_t  band_bit;    /* 0=2.4G, 1=5G, 2=6G */
+	uint8_t  mask;        /* ZMESH_EXT_RCFG_HAS_* bits */
+	uint8_t  channel;     /* 0=auto -> agent removes the channel option */
+	uint8_t  htmode_len;  /* 0..15; 0 with HAS_HTMODE, or "auto" -> remove */
+	char     htmode[16];
+};
+
+zmesh_err_t zmesh_ext_put_radio_cfg(struct zmesh_cmdu_writer *w,
+				    const struct zmesh_ext_radio_cfg_msg *msg,
+				    uint8_t flags);
+zmesh_err_t zmesh_ext_parse_radio_cfg(const uint8_t *payload, size_t len,
+				      struct zmesh_ext_radio_cfg_msg *out);
 
 #ifdef __cplusplus
 }

@@ -336,6 +336,38 @@ static zmesh_err_t zmesh_ext_exec_action(const struct zmesh_mod_host_api *host,
 						  ZMESH_ETH_P_1905, buf, len);
 	}
 
+	if (act->kind == ZMESH_ACT_RADIO_CFG) {
+		static uint8_t g_rcfg_tx_buf[64];
+		size_t len = 0U;
+		struct zmesh_cmdu_writer w;
+		struct zmesh_ext_radio_cfg_msg rmsg;
+		uint16_t mid = host->next_mid ? host->next_mid(host->host_ctx) : g_ext_mid++;
+
+		if (act->band > 2U)
+			return ZMESH_ERR_INVAL;
+		memset(&rmsg, 0, sizeof(rmsg));
+		rmsg.band_bit = act->band;
+		rmsg.mask     = ZMESH_EXT_RCFG_HAS_CHANNEL;
+		rmsg.channel  = act->channel;
+		if (act->htmode[0]) {
+			size_t hlen = strlen(act->htmode);
+			if (hlen > 15U)
+				hlen = 15U;
+			rmsg.mask       |= ZMESH_EXT_RCFG_HAS_HTMODE;
+			rmsg.htmode_len  = (uint8_t)hlen;
+			memcpy(rmsg.htmode, act->htmode, hlen);
+		}
+
+		zmesh_cmdu_init(&w, g_rcfg_tx_buf, sizeof(g_rcfg_tx_buf),
+				ZMESH_CMDU_VENDOR_SPECIFIC, mid, ZMESH_1905_FLAG_LAST_FRAG);
+		if (zmesh_ext_put_radio_cfg(&w, &rmsg, 0U) != ZMESH_OK)
+			return ZMESH_ERR_NOSPC;
+		if (zmesh_cmdu_finish(&w, &len) != ZMESH_OK)
+			return ZMESH_ERR_NOSPC;
+		return (zmesh_err_t)host->send_l2(host->host_ctx, target->al_mac,
+						  ZMESH_ETH_P_1905, g_rcfg_tx_buf, len);
+	}
+
 	return ZMESH_ERR_UNSUPPORTED;
 }
 
