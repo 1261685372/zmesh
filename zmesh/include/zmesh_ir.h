@@ -210,6 +210,7 @@ struct zmesh_action_ir {
 	char                            power_level[16]; /* "high", "middle", "low", "0", "1", "2" */
 	int8_t                          txpower_dbm;
 	bool                            disabled;
+	bool                            disabled_set; /* true only when the RPC carried an explicit "disabled" value */
 	uint8_t                         sta_mac[6];
 	uint8_t                         src_bssid[6];
 	uint8_t                         target_bssid[6];

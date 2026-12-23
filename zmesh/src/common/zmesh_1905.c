@@ -2870,17 +2870,22 @@ zmesh_err_t zmesh_ext_parse_ft_config(const uint8_t *payload, size_t len,
 /*
  * ZMesh-Ext SubType 0x0C (ZMESH_EXT_SUB_RADIO_CFG)
  *   body: band_bit(1) + mask(1) + channel(1) + htmode_len(1) + [htmode]
+ *         + [power_dbm if mask bit2] + [disabled if mask bit4]
  *   channel=0 means auto (agent removes the channel UCI option); htmode_len=0
- *   with HAS_HTMODE set, or htmode=="auto", means remove the htmode option.
- *   Unknown to old agents: they skip subtype bytes they do not know, so this
- *   stays backward compatible in both directions.
+ *   with HAS_HTMODE set, or htmode=="auto", means remove the htmode option;
+ *   power_dbm=0 means remove the txpower option (follow driver auto);
+ *   disabled=1 turns the radio off, 0 turns it back on.
+ *   Optional bytes are appended after htmode in fixed order (power, disabled)
+ *   so old agents parse the fixed prefix and ignore the appended bytes, and
+ *   new agents against old frames see the mask bits clear and skip them.
  */
 zmesh_err_t zmesh_ext_put_radio_cfg(struct zmesh_cmdu_writer *w,
 				    const struct zmesh_ext_radio_cfg_msg *msg,
 				    uint8_t flags)
 {
-	uint8_t body[4 + 16];
+	uint8_t body[4 + 16 + 2];
 	uint16_t hlen;
+	size_t off;
 
 	if (!w || !msg)
 		return ZMESH_ERR_INVAL;
@@ -2893,14 +2898,20 @@ zmesh_err_t zmesh_ext_put_radio_cfg(struct zmesh_cmdu_writer *w,
 	hlen = msg->htmode_len;
 	if (hlen > 0U)
 		memcpy(body + 4, msg->htmode, hlen);
+	off = 4U + (size_t)hlen;
+	if (msg->mask & ZMESH_EXT_RCFG_HAS_POWER)
+		body[off++] = msg->power_dbm;
+	if (msg->mask & ZMESH_EXT_RCFG_HAS_DISABLED)
+		body[off++] = msg->disabled;
 	return put_ext_tlv(w, ZMESH_EXT_SUB_RADIO_CFG, flags, body,
-			   (uint16_t)(4U + hlen));
+			   (uint16_t)off);
 }
 
 zmesh_err_t zmesh_ext_parse_radio_cfg(const uint8_t *payload, size_t len,
 				      struct zmesh_ext_radio_cfg_msg *out)
 {
 	uint16_t hlen;
+	size_t off;
 
 	if (!payload || !out || len < 4U)
 		return ZMESH_ERR_PARSE;
@@ -2915,5 +2926,10 @@ zmesh_err_t zmesh_ext_parse_radio_cfg(const uint8_t *payload, size_t len,
 	if (hlen > 0U)
 		memcpy(out->htmode, payload + 4, hlen);
 	out->htmode[hlen] = '\0';
+	off = 4U + (size_t)hlen;
+	if ((out->mask & ZMESH_EXT_RCFG_HAS_POWER) && off < len)
+		out->power_dbm = payload[off++];
+	if ((out->mask & ZMESH_EXT_RCFG_HAS_DISABLED) && off < len)
+		out->disabled = payload[off];
 	return ZMESH_OK;
 }

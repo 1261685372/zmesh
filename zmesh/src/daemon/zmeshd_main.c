@@ -4988,8 +4988,16 @@ static void rpc_handle_node_action(struct zmeshd_state *st, const char *req,
 							   sizeof(act_ir.power_level));
 					if (json_get_int(req, "txpower", &iv) && iv >= -128 && iv <= 127)
 						act_ir.txpower_dbm = (int8_t)iv;
-					if (json_get_bool(req, "disabled", &bv))
+					if (json_get_bool(req, "disabled", &bv)) {
+						/*
+						 * Track "explicitly set" separately:
+						 * false is a meaningful value (turn the
+						 * radio back on), so an absent field
+						 * must not silently mean disabled=false.
+						 */
 						act_ir.disabled = bv;
+						act_ir.disabled_set = true;
+					}
 					if (json_get_str(req, "sta_mac", sbuf, sizeof(sbuf)))
 						(void)zmesh_parse_mac(sbuf, act_ir.sta_mac);
 					if (json_get_str(req, "src_bssid", sbuf, sizeof(sbuf)))
