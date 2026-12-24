@@ -2870,6 +2870,12 @@ const methods = {
 				roam_rssi_5g: +(g.roam_rssi_5g || legacy_steer),
 				rssi_steer_threshold: +(g.roam_rssi_5g || legacy_steer),
 				roam_hysteresis: +(g.roam_hysteresis || 8),
+				roam_cooldown: +(g.roam_cooldown || 45),
+				roam_cooldown_enable: (g.roam_cooldown_enable == '1'),
+				roam_assoc_grace_ms: +(g.roam_assoc_grace_ms || 8000),
+				roam_accept_lock_ms: +(g.roam_accept_lock_ms || 10000),
+				roam_weak_samples: +(g.roam_weak_samples || 2),
+				roam_anti_pingpong: (g.roam_anti_pingpong != '0'),
 				roam_auto_steer: (g.roam_auto_steer != '0'),
 				roam_force: g.roam_force == '1',
 				backhaul_mode: g.backhaul_mode || 'auto',
@@ -3517,6 +3523,18 @@ const methods = {
 			const rhyst = +(p.roam_hysteresis ?? 8);
 			if (rhyst < 2 || rhyst > 25)
 				return { ok: false, error: '漫游防乒乓迟滞裕量需在 2..25 dB 之间（默认 8 dB）' };
+			const grace_raw = +(p.roam_assoc_grace_ms ?? 8000);
+			if (!(grace_raw >= 500 && grace_raw <= 60000))
+				return { ok: false, error: '关联后宽限期需在 500..60000 ms 之间（默认 8000）' };
+			const alock_raw = +(p.roam_accept_lock_ms ?? 10000);
+			if (!(alock_raw >= 500 && alock_raw <= 600000))
+				return { ok: false, error: 'BTM 接受后锁定期需在 500..600000 ms 之间（默认 10000）' };
+			const wsamp_raw = +(p.roam_weak_samples ?? 2);
+			if (!(wsamp_raw >= 1 && wsamp_raw <= 10))
+				return { ok: false, error: '弱信号确认样本数需在 1..10 之间（默认 2）' };
+			const cds_raw = +(p.roam_cooldown ?? 45);
+			if (!(cds_raw >= 5 && cds_raw <= 3600))
+				return { ok: false, error: '漫游冷却时间需在 5..3600 秒之间（默认 45）' };
 
 			const bint = +(p.beacon_interval ?? 100);
 			if (bint < 40 || bint > 1000)
@@ -3657,6 +3675,14 @@ const methods = {
 			uci.set('zmesh', 'global', 'roam_rssi_5g', '' + int(r5g));
 			uci.set('zmesh', 'global', 'roam_rssi_threshold', '' + int(r5g));
 			uci.set('zmesh', 'global', 'roam_hysteresis', '' + int(rhyst));
+			uci.set('zmesh', 'global', 'roam_assoc_grace_ms', '' + int(grace_raw));
+			uci.set('zmesh', 'global', 'roam_accept_lock_ms', '' + int(alock_raw));
+			uci.set('zmesh', 'global', 'roam_weak_samples', '' + int(wsamp_raw));
+			uci.set('zmesh', 'global', 'roam_cooldown', '' + int(cds_raw));
+			if (p.roam_cooldown_enable != null)
+				uci.set('zmesh', 'global', 'roam_cooldown_enable', p.roam_cooldown_enable ? '1' : '0');
+			if (p.roam_anti_pingpong != null)
+				uci.set('zmesh', 'global', 'roam_anti_pingpong', p.roam_anti_pingpong ? '1' : '0');
 			uci.set('zmesh', 'global', 'roam_auto_steer', rauto_val ? '1' : '0');
 			uci.set('zmesh', 'global', 'roam_force', p.roam_force ? '1' : '0');
 			uci.set('zmesh', 'global', 'beacon_interval', '' + int(bint));

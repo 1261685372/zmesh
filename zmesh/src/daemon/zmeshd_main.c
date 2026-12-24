@@ -90,6 +90,11 @@ struct zmeshd_roam_cfg {
 	int8_t           roam_rssi_threshold;
 	int8_t           roam_hysteresis;
 	uint16_t         roam_cooldown_sec;
+	uint32_t         roam_assoc_grace_ms;
+	uint32_t         roam_accept_lock_ms;
+	uint8_t          roam_weak_samples;
+	bool             roam_cooldown_enable;
+	bool             roam_anti_pingpong;
 	bool             roam_auto_steer;
 	bool             roam_force;
 	bool             fast_roam_offload;
@@ -401,6 +406,11 @@ static void init_default_roam_cfg(struct zmeshd_roam_cfg *rc)
 	rc->roam_rssi_threshold = -74;
 	rc->roam_hysteresis     = 8;
 	rc->roam_cooldown_sec   = 45U;
+	rc->roam_assoc_grace_ms = (uint32_t)ZMESH_ROAM_ASSOC_GRACE_MS;
+	rc->roam_accept_lock_ms = (uint32_t)ZMESH_ROAM_ACCEPT_LOCK_MS;
+	rc->roam_weak_samples   = 2U;
+	rc->roam_cooldown_enable = false;
+	rc->roam_anti_pingpong  = true;
 	rc->roam_auto_steer     = true;
 	rc->roam_force          = false;
 	rc->fast_roam_offload   = true;
@@ -709,6 +719,16 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 		st->roam_cfg.roam_hysteresis = (int8_t)iv;
 	if (json_get_int(buf, "roam_cooldown", &iv) && iv >= 5 && iv <= 3600)
 		st->roam_cfg.roam_cooldown_sec = (uint16_t)iv;
+	if (json_get_int(buf, "roam_assoc_grace_ms", &iv) && iv >= 500 && iv <= 60000)
+		st->roam_cfg.roam_assoc_grace_ms = (uint32_t)iv;
+	if (json_get_int(buf, "roam_accept_lock_ms", &iv) && iv >= 500 && iv <= 600000)
+		st->roam_cfg.roam_accept_lock_ms = (uint32_t)iv;
+	if (json_get_int(buf, "roam_weak_samples", &iv) && iv >= 1 && iv <= 10)
+		st->roam_cfg.roam_weak_samples = (uint8_t)iv;
+	if (json_get_bool(buf, "roam_cooldown_enable", &bv))
+		st->roam_cfg.roam_cooldown_enable = bv;
+	if (json_get_bool(buf, "roam_anti_pingpong", &bv))
+		st->roam_cfg.roam_anti_pingpong = bv;
 	if (json_get_bool(buf, "roam_auto_steer", &bv))
 		st->roam_cfg.roam_auto_steer = bv;
 	if (json_get_bool(buf, "roam_force", &bv))
@@ -748,6 +768,13 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 	}
 
 	load_fronthaul_config(st, buf);
+	zmeshd_roam_set_timing(&st->roam,
+			       st->roam_cfg.roam_assoc_grace_ms,
+			       st->roam_cfg.roam_accept_lock_ms,
+			       st->roam_cfg.roam_weak_samples,
+			       st->roam_cfg.roam_cooldown_enable,
+			       st->roam_cfg.roam_cooldown_sec,
+			       st->roam_cfg.roam_anti_pingpong);
 
 	st->dp.fast_offload = st->roam_cfg.fast_roam_offload;
 	zmesh_wipe_secret(s, sizeof(s));
@@ -5243,6 +5270,9 @@ static void format_roam_status_json(struct zmeshd_state *st, char *out, size_t o
 		"\"roam_11k\":%s,\"roam_11v\":%s,\"band_steering\":%s,"
 		"\"roam_auto_steer\":%s,\"roam_hysteresis\":%d,"
 		"\"roam_rssi_2g\":%d,\"roam_rssi_5g\":%d,\"fast_roam_offload\":%s,"
+		"\"roam_assoc_grace_ms\":%u,\"roam_accept_lock_ms\":%u,"
+		"\"roam_weak_samples\":%u,\"roam_cooldown_enable\":%s,"
+		"\"roam_cooldown\":%u,\"roam_anti_pingpong\":%s,"
 		"\"local_radios\":[",
 		st->effective_11r ? "true" : "false",
 		roam_11r_mode_str(st->roam_cfg.roam_11r_mode),
@@ -5257,7 +5287,13 @@ static void format_roam_status_json(struct zmeshd_state *st, char *out, size_t o
 		(int)st->roam_cfg.roam_hysteresis,
 		(int)st->roam_cfg.roam_rssi_2g,
 		(int)st->roam_cfg.roam_rssi_5g,
-		st->roam_cfg.fast_roam_offload ? "true" : "false");
+		st->roam_cfg.fast_roam_offload ? "true" : "false",
+		(unsigned)st->roam_cfg.roam_assoc_grace_ms,
+		(unsigned)st->roam_cfg.roam_accept_lock_ms,
+		(unsigned)st->roam_cfg.roam_weak_samples,
+		st->roam_cfg.roam_cooldown_enable ? "true" : "false",
+		(unsigned)st->roam_cfg.roam_cooldown_sec,
+		st->roam_cfg.roam_anti_pingpong ? "true" : "false");
 
 	{
 		bool first = true;

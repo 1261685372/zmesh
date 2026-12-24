@@ -2049,3 +2049,27 @@ msgstr "[子节点]"
 
 msgid "Uplink: %s · Clients: %d"
 msgstr "上联: %s · 终端: %d"
+
+msgid "Post-Association Roam Grace (ms)"
+msgstr "关联后漫游宽限期 (ms)"
+
+msgid "Post-BTM Accept Lock (ms)"
+msgstr "BTM 接受后锁定时间 (ms)"
+
+msgid "Weak-Signal Confirm Samples"
+msgstr "弱信号确认样本数"
+
+msgid "Enable Post-Roam Cooldown"
+msgstr "启用漫游后冷却"
+
+msgid "Lock steering for the cooldown seconds after an accepted roam (anti-ping-pong)"
+msgstr "漫游被接受后按冷却秒数锁定引导（防乒乓）"
+
+msgid "Post-Roam Cooldown (seconds)"
+msgstr "漫游后冷却时间（秒）"
+
+msgid "Anti-Ping-Pong Protection"
+msgstr "防乒乓保护"
+
+msgid "Block bouncing straight back to the previous node unless signal is <= -80 dBm"
+msgstr "除非信号 ≤ -80 dBm，否则阻止立即切回上一节点"
