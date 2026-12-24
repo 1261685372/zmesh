@@ -1514,6 +1514,10 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 						r->txpower = txp;
 					pos += nno;
 				}
+				/* Single-band opclass lists pin the band; ambiguous
+				 * lists (e.g. stock Realtek TYFCA1 advertising both
+				 * 2.4G and 5G opclasses) keep the band learned from
+				 * WSC M1 RF Bands or the live channel. */
 				nbands = (has_2g ? 1 : 0) + (has_5g ? 1 : 0) + (has_6g ? 1 : 0);
 				if (nbands == 1) {
 					if (has_6g)

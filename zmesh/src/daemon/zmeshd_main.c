@@ -4298,6 +4298,24 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 		zmesh_em_vendor_t ev = easymesh_vendor_of(&st->nodes[widx]);
 		st->wsc_sess.m2_mtk_turnkey = (ev == ZMESH_EM_VENDOR_H3C);
 		st->wsc_sess.m2_outer_map_ext = (ev == ZMESH_EM_VENDOR_REALTEK);
+		/*
+		 * WSC M1 RF Bands 0x01/0x02 is authoritative for the radio's
+		 * band. Stock agents such as Realtek TYFCA1 can advertise both
+		 * radios with 5G opclasses; bind the M1 radio ID to the correct
+		 * band here so node management never shows two 5G radios.
+		 */
+		if (st->wsc_sess.peer_rf_bands == ZMESH_RENEW_2G ||
+		    st->wsc_sess.peer_rf_bands == ZMESH_RENEW_5G) {
+			uint8_t b = (st->wsc_sess.peer_rf_bands == ZMESH_RENEW_2G) ? 0U : 1U;
+			uint8_t ri;
+			for (ri = 0U; ri < st->nodes[widx].radio_count &&
+			     ri < ZMESH_MAX_RADIOS; ++ri) {
+				struct zmesh_radio_ir *rr = &st->nodes[widx].radios[ri];
+				if (memcmp(rr->ruid, ruid, 6U) == 0 ||
+				    memcmp(rr->bssid, ruid, 6U) == 0)
+					rr->band = b;
+			}
+		}
 	}
 	/*
 	 * An M2 with the untouched profile would open a network "ZMesh" on the
