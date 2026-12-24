@@ -714,7 +714,17 @@ function read_bridge_ipv4(bridge) {
 }
 
 function is_led_exempt(lc_name) {
-	return (index(lc_name, 'los') >= 0 || index(lc_name, 'red:') == 0);
+	return (index(lc_name, 'red:') == 0);
+}
+
+function local_led_helper_stop() {
+	if (access('/etc/init.d/pon-leds'))
+		system('/etc/init.d/pon-leds stop >/dev/null 2>&1');
+}
+
+function local_led_helper_start() {
+	if (access('/etc/init.d/pon-leds'))
+		system('/etc/init.d/pon-leds start >/dev/null 2>&1');
 }
 
 function has_panel_leds() {
@@ -883,8 +893,10 @@ function set_local_panel_leds(enable, persist_uci, uci_opt) {
 		let snap = read_json_file(LED_SNAP_CACHE);
 		if (type(snap) != 'object')
 			snap = {};
-		writefile(LED_MUTE_FLAG, '1\n');
 		let snap_dirty = false;
+		/* Capture every LED (including LED_LOS/LED_PON) before stopping
+		 * the optical LED helper, then mute all and keep the helper stopped
+		 * so it cannot re-light LED_LOS/LED_PON/WLAN LEDs. */
 		for (let lp in (glob('/sys/class/leds/*') || [])) {
 			const raw_nm = basename(lp);
 			const lc_nm = lc(raw_nm);
@@ -894,6 +906,14 @@ function set_local_panel_leds(enable, persist_uci, uci_opt) {
 				snap[raw_nm] = capture_led_entry(lp);
 				snap_dirty = true;
 			}
+		}
+		writefile(LED_MUTE_FLAG, '1\n');
+		local_led_helper_stop();
+		for (let lp in (glob('/sys/class/leds/*') || [])) {
+			const raw_nm = basename(lp);
+			const lc_nm = lc(raw_nm);
+			if (is_led_exempt(lc_nm))
+				continue;
 			if (access(`${lp}/trigger`))
 				writefile(`${lp}/trigger`, 'none\n');
 			if (access(`${lp}/brightness`))
@@ -937,6 +957,7 @@ function set_local_panel_leds(enable, persist_uci, uci_opt) {
 		}
 		if (need_init_led && access('/etc/init.d/led'))
 			system('/etc/init.d/led start >/dev/null 2>&1');
+		local_led_helper_start();
 		if (access(LED_SNAP_CACHE))
 			unlink(LED_SNAP_CACHE);
 		signal_sr1010_netled();
@@ -996,10 +1017,12 @@ function locate_local_panel_leds() {
 		"} else { if (access(p + '/trigger')) writefile(p + '/trigger', 'none\\n'); if (access(p + '/brightness') && s.brightness != null) writefile(p + '/brightness', s.brightness + '\\n'); } " +
 		"} " +
 		"if (!muted && need_init && access('/etc/init.d/led')) system('/etc/init.d/led start >/dev/null 2>&1'); " +
+		"if (!muted && access('/etc/init.d/pon-leds')) system('/etc/init.d/pon-leds start >/dev/null 2>&1'); " +
 		"const np = trim(readfile('/var/run/sr1010-netled.pid') || ''); if (match(np, /^[0-9]+$/)) system('kill -USR1 ' + np + ' >/dev/null 2>&1'); " +
 		"if (access('/tmp/zmesh-led-locate.pid')) unlink('/tmp/zmesh-led-locate.pid'); " +
 		"if (access('/tmp/zmesh-led-locate.json')) unlink('/tmp/zmesh-led-locate.json');";
 
+	local_led_helper_stop();
 	system(`/bin/sh -c ${shell_quote(`echo $$ > ${LED_LOCATE_PID}; exec /usr/bin/ucode -e ${shell_quote(uc_script)}`)} >/dev/null 2>&1 &`);
 	return true;
 }
