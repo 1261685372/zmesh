@@ -678,6 +678,14 @@ return view.extend({
 					'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-primary',
 					'click': function() { self.openNodeEditor(n, overrides[nidKey], container); }
 				}, _('Node Settings')));
+				if (n.role === 'controller' && !isLocal && n.ip) {
+					actions.push(E('a', {
+						'class': 'zmesh-btn zmesh-btn-sm',
+						'href': api.formatHostUrl(n.ip, '/cgi-bin/luci/admin/network/zmesh/nodes'),
+						'target': '_blank',
+						'rel': 'noopener'
+					}, _('Open Controller Web UI')));
+				}
 				if (n.role !== 'master' && Array.isArray(n.radios) && n.radios.length > 0) {
 					actions.push(E('button', {
 						'type': 'button',

@@ -35,6 +35,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -3515,6 +3516,7 @@ static void fill_ctrl_ext_caps(const struct zmeshd_state *st,
 	caps->role = (uint8_t)st->role;
 	caps->proto_mode = ZMESH_PROTO_MODE_ZMESH_EXT;
 	(void)snprintf(caps->backend_id, sizeof(caps->backend_id), "zmeshd");
+	zmesh_read_os_version(caps->fw_ver, sizeof(caps->fw_ver));
 }
 
 static void send_periodic_discovery(struct zmeshd_state *st)
@@ -4157,6 +4159,42 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 #endif
 
 ZMESH_NOINLINE
+static void handle_rx_fw_status(struct zmeshd_state *st,
+				const uint8_t src_mac[6],
+				const struct zmesh_tlv_index *tlvs)
+{
+	const uint8_t *p;
+	size_t plen = 0U;
+	uint8_t stage = 0U, err = 0U;
+	char msg[96] = "", emsg[192], mac_s[18];
+	const char *sname;
+	FILE *fp;
+
+	(void)st;
+	p = zmesh_ext_find_sub(tlvs, ZMESH_EXT_SUB_FW_STATUS, NULL, &plen);
+	if (!p || !zmesh_ext_parse_fw_status(p, plen, &stage, &err, msg, sizeof(msg)))
+		return;
+	sname = (stage == 1U) ? "downloaded" : (stage == 2U) ? "verified" :
+		(stage == 3U) ? "flashing" : "error";
+	(void)snprintf(mac_s, sizeof(mac_s), "%02x:%02x:%02x:%02x:%02x:%02x",
+		       src_mac[0], src_mac[1], src_mac[2],
+		       src_mac[3], src_mac[4], src_mac[5]);
+	zmesh_json_escape(emsg, sizeof(emsg), msg);
+	fp = fopen("/tmp/zmesh_fw_node_status.json.tmp", "w");
+	if (!fp)
+		return;
+	fprintf(fp,
+		"{\"node_id\":\"%s\",\"stage\":\"%s\",\"err\":%u,"
+		"\"message\":\"%s\",\"ts\":%lu}\n",
+		mac_s, sname, (unsigned)err, emsg,
+		(unsigned long)time(NULL));
+	fclose(fp);
+	(void)rename("/tmp/zmesh_fw_node_status.json.tmp",
+		     "/tmp/zmesh_fw_node_status.json");
+	fprintf(stderr, "zmeshd: FW status from %s stage=%s err=%u %s\n",
+		mac_s, sname, (unsigned)err, msg);
+}
+
 static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 				   const uint8_t src_mac[6], const uint8_t dst_mac[6],
 				   uint16_t ethertype,
@@ -4210,6 +4248,13 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 			}
 			if (rrc < 0)
 				return ZMESH_ERR_PARSE;
+		}
+
+		if (hdr.msg_type == ZMESH_CMDU_VENDOR_SPECIFIC &&
+		    zmesh_tlv_scan(tlv_buf, tlv_len, &st->rx_tlvs) == ZMESH_OK &&
+		    zmesh_ext_find_sub(&st->rx_tlvs, ZMESH_EXT_SUB_FW_STATUS, NULL, NULL)) {
+			handle_rx_fw_status(st, src_mac, &st->rx_tlvs);
+			return ZMESH_OK;
 		}
 
 		build_host_api(st, &host);
@@ -5322,7 +5367,22 @@ static void rpc_handle_pair(struct zmeshd_state *st, const char *req, char *resp
 	}
 }
 
-ZMESH_NOINLINE
+static bool parse_sha256_hex(const char *s, uint8_t out[32])
+{
+	size_t i;
+
+	if (!s || strlen(s) < 64U)
+		return false;
+	for (i = 0U; i < 32U; ++i) {
+		int hi = hex_nibble(s[i * 2U]);
+		int lo = hex_nibble(s[i * 2U + 1U]);
+		if (hi < 0 || lo < 0)
+			return false;
+		out[i] = (uint8_t)((hi << 4) | lo);
+	}
+	return true;
+}
+
 static void rpc_handle_node_action(struct zmeshd_state *st, const char *req,
 				   char *resp, size_t resp_sz)
 {
@@ -5377,6 +5437,49 @@ static void rpc_handle_node_action(struct zmeshd_state *st, const char *req,
 			} else if (strcmp(act, "query") == 0) {
 				send_topo_query_to(st, mac);
 				ok = true;
+			} else if (strcmp(act, "upgrade") == 0) {
+				char url[200] = "", sha_s[80] = "";
+				uint8_t sha[32];
+				int sz_i = 0;
+				bool keep_cfg = true;
+
+				if (strcmp(st->nodes[i].proto_id, "zmesh_ext") != 0) {
+					err_str = "unsupported";
+				} else if (!json_get_str(req, "fw_url", url, sizeof(url)) ||
+					   !json_get_str(req, "fw_sha256", sha_s, sizeof(sha_s)) ||
+					   !json_get_int(req, "fw_size", &sz_i) ||
+					   sz_i < 65536 || sz_i > 100663296 ||
+					   !parse_sha256_hex(sha_s, sha) ||
+					   strncmp(url, "http://", 7U) != 0) {
+					err_str = "invalid upgrade parameters";
+				} else {
+					struct zmesh_cmdu_writer uw;
+					size_t ulen = 0U;
+					zmesh_err_t urc;
+
+					(void)json_get_bool(req, "fw_keep_cfg", &keep_cfg);
+					zmesh_cmdu_init(&uw, st->tx_frag_buf,
+							sizeof(st->tx_frag_buf),
+							ZMESH_CMDU_VENDOR_SPECIFIC,
+							++st->mid_seq,
+							ZMESH_1905_FLAG_LAST_FRAG);
+					if (zmesh_ext_put_fw_upgrade(&uw, keep_cfg ? 1U : 0U,
+								     (uint32_t)sz_i, sha, url,
+								     0U) != ZMESH_OK ||
+					    zmesh_cmdu_finish(&uw, &ulen) != ZMESH_OK) {
+						err_str = "build upgrade frame failed";
+					} else {
+						urc = zmeshd_net_send_l2(&st->net, mac,
+									 ZMESH_ETH_P_1905,
+									 st->tx_frag_buf, ulen);
+						ok = (urc == ZMESH_OK);
+						err_str = err_to_str(urc);
+						if (ok)
+							fprintf(stderr,
+								"zmeshd: FW_UPGRADE sent to %s size=%d keep=%d url=%s\n",
+								mac_s, sz_i, keep_cfg ? 1 : 0, url);
+					}
+				}
 			} else {
 				zmesh_action_kind_t kind = parse_action_kind(act);
 				if (kind == ZMESH_ACT_NONE) {

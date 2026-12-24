@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# One-time firmware download endpoint for controller -> zmesh-agent remote upgrade.
+# Token record: /tmp/zmesh_fw_serve_<32hex>.json written by luci.zmesh node_upgrade.
+
+QS="${QUERY_STRING:-}"
+tok="${QS#*token=}"
+tok="${tok%%&*}"
+case "$tok" in
+	""|*[!0-9a-f]*) tok="" ;;
+esac
+if [ "${#tok}" -ne 32 ]; then
+	tok=""
+fi
+
+forbid() {
+	rm -f "${rec:-/nonexistent}"
+	printf 'Status: 403 Forbidden\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nForbidden\n'
+	exit 0
+}
+
+rec="/tmp/zmesh_fw_serve_${tok}.json"
+[ -n "$tok" ] && [ -f "$rec" ] || forbid
+
+src=$(sed -n 's/.*"src":"\([^"]*\)".*/\1/p' "$rec")
+size=$(sed -n 's/.*"size":\([0-9]*\).*/\1/p' "$rec")
+ip=$(sed -n 's/.*"ip":"\([^"]*\)".*/\1/p' "$rec")
+exp=$(sed -n 's/.*"expires":\([0-9]*\).*/\1/p' "$rec")
+now=$(date +%s)
+
+if [ -z "$src" ] || [ ! -f "$src" ] || [ -z "$size" ] || [ -z "$exp" ] || \
+   [ "$now" -gt "$exp" ] || { [ -n "$ip" ] && [ "$ip" != "$REMOTE_ADDR" ]; }; then
+	forbid
+fi
+
+# Single use: consume the token record before streaming.
+rm -f "$rec"
+printf 'Content-Type: application/octet-stream\r\nContent-Length: %s\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n' "$size"
+exec cat "$src"

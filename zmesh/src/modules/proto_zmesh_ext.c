@@ -115,6 +115,18 @@ static zmesh_err_t zmesh_ext_decode(const struct zmesh_rx_frame *rx,
 		if (p && zmesh_ext_parse_caps(p, plen, &caps) == ZMESH_OK) {
 			ev->kind = (rx->msg_type == ZMESH_CMDU_TOPO_RESPONSE) ?
 				   ZMESH_IR_EV_TOPO_UPDATE : ZMESH_IR_EV_NODE_SEEN;
+			if (caps.caps_bitmap & ZMESH_EXT_CAP_LED)
+				ev->node.caps_mask |= ZMESH_CAP_LED;
+			if (caps.caps_bitmap & ZMESH_EXT_CAP_LOCATE)
+				ev->node.caps_mask |= ZMESH_CAP_LOCATE;
+			if (caps.caps_bitmap & ZMESH_EXT_CAP_REBOOT)
+				ev->node.caps_mask |= ZMESH_CAP_REBOOT;
+			if (caps.caps_bitmap & ZMESH_EXT_CAP_FW_UPGRADE)
+				ev->node.caps_mask |= ZMESH_CAP_UPGRADE;
+			if (caps.fw_ver[0])
+				(void)snprintf(ev->node.fw_ver, sizeof(ev->node.fw_ver),
+					       "%.*s", (int)(sizeof(ev->node.fw_ver) - 1U),
+					       caps.fw_ver);
 			if (caps.backend_id[0]) {
 				(void)snprintf(ev->node.profile_id, sizeof(ev->node.profile_id),
 					       "%s", caps.backend_id);
@@ -426,6 +438,42 @@ static zmesh_err_t zmesh_ext_exec_action(const struct zmesh_mod_host_api *host,
 	 * valid_sec=0 lets the agent apply its 30 s default. A non-zero
 	 * bssid pins the action to a specific radio on multi-band nodes.
 	 */
+	if (act->kind == ZMESH_ACT_LED_ON || act->kind == ZMESH_ACT_LED_OFF ||
+	    act->kind == ZMESH_ACT_LOCATE) {
+		uint8_t buf[64];
+		size_t len = 0U;
+		struct zmesh_cmdu_writer w;
+		uint16_t mid = host->next_mid ? host->next_mid(host->host_ctx) : g_ext_mid++;
+		uint8_t mode = (act->kind == ZMESH_ACT_LED_ON) ? 1U :
+			       ((act->kind == ZMESH_ACT_LED_OFF) ? 0U : 2U);
+		uint16_t secs = (act->kind == ZMESH_ACT_LOCATE) ? 8U : 0U;
+
+		zmesh_cmdu_init(&w, buf, sizeof(buf), ZMESH_CMDU_VENDOR_SPECIFIC,
+				mid, ZMESH_1905_FLAG_LAST_FRAG);
+		if (zmesh_ext_put_led_ctrl(&w, mode, secs, 0U) != ZMESH_OK)
+			return ZMESH_ERR_NOSPC;
+		if (zmesh_cmdu_finish(&w, &len) != ZMESH_OK)
+			return ZMESH_ERR_NOSPC;
+		return (zmesh_err_t)host->send_l2(host->host_ctx, target->al_mac,
+						  ZMESH_ETH_P_1905, buf, len);
+	}
+
+	if (act->kind == ZMESH_ACT_REBOOT) {
+		uint8_t buf[64];
+		size_t len = 0U;
+		struct zmesh_cmdu_writer w;
+		uint16_t mid = host->next_mid ? host->next_mid(host->host_ctx) : g_ext_mid++;
+
+		zmesh_cmdu_init(&w, buf, sizeof(buf), ZMESH_CMDU_VENDOR_SPECIFIC,
+				mid, ZMESH_1905_FLAG_LAST_FRAG);
+		if (zmesh_ext_put_node_reboot(&w, 1U, 0U) != ZMESH_OK)
+			return ZMESH_ERR_NOSPC;
+		if (zmesh_cmdu_finish(&w, &len) != ZMESH_OK)
+			return ZMESH_ERR_NOSPC;
+		return (zmesh_err_t)host->send_l2(host->host_ctx, target->al_mac,
+						  ZMESH_ETH_P_1905, buf, len);
+	}
+
 	if (act->kind == ZMESH_ACT_KICK || act->kind == ZMESH_ACT_BLOCK ||
 	    act->kind == ZMESH_ACT_UNBLOCK) {
 		static uint8_t g_ac_ctrl_tx_buf[64];

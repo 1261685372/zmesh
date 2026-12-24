@@ -104,6 +104,32 @@ function read_json_file(path) {
 	}
 }
 
+function read_openwrt_fw_version() {
+	const raw = readfile('/etc/openwrt_release');
+	if (type(raw) == 'string') {
+		for (let line in split(raw, '\n')) {
+			const t = trim('' + line);
+			if (index(t, 'DISTRIB_DESCRIPTION=') == 0) {
+				const v = replace(substr(t, 20), /^['"]|['"]$/g, '');
+				if (length(v) > 0)
+					return v;
+			}
+		}
+	}
+	const ver = trim_file('/etc/openwrt_version');
+	return (length(ver) > 0) ? ver : '';
+}
+
+function sha256_file_hex(path) {
+	const p = popen(`sha256sum ${shell_quote(path)} 2>/dev/null`, 'r');
+	if (!p)
+		return '';
+	const raw = p.read('all') || '';
+	p.close();
+	const m = match(raw, /^([0-9a-fA-F]{64})/);
+	return (m && m[1]) ? lc(m[1]) : '';
+}
+
 function write_json_file(path, obj) {
 	const fp = open(path, 'w');
 	if (!fp)
@@ -1876,6 +1902,7 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 		alias: ctrl_ov.alias || sys_host,
 		custom_alias: ctrl_ov.alias || '',
 		ip: lan_ip,
+		fw_ver: read_openwrt_fw_version(),
 		br_mac: ctrl_mac,
 		hops: agent_mode ? 1 : 0,
 		online: true,
@@ -2020,6 +2047,7 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 				alias: cov.alias || ctrl_label,
 				custom_alias: cov.alias || '',
 				ip: agent_ctrl_ip || net_maps.ip_by_mac[agent_ctrl_mac] || '',
+				fw_ver: (agent_info && agent_info.status && agent_info.status.controller_fw) ? ('' + agent_info.status.controller_fw) : '',
 				br_mac: agent_ctrl_mac,
 				hops: 0,
 				online: true,
@@ -2979,7 +3007,29 @@ const methods = {
 				let active = !!st.active;
 				let ok_v = (st.ok !== false);
 				let err_v = st.error || '';
-				if (active && ts > 0 && (time() - ts) > 180) {
+				let stage_v = st.stage || 'idle';
+				let progress_v = +(st.progress || 0);
+				let message_v = st.message || '';
+				const ns = read_json_file('/tmp/zmesh_fw_node_status.json');
+				if (type(ns) == 'object' && ns.node_id == (st.node_id || '') && +(ns.ts || 0) >= ts) {
+					const nstage = '' + (ns.stage || '');
+					if (nstage == 'downloaded') {
+						active = true; ok_v = true; stage_v = 'transferring'; progress_v = 20;
+						message_v = '子节点已下载固件，正在校验';
+					} else if (nstage == 'verified') {
+						active = true; ok_v = true; stage_v = 'verifying'; progress_v = 40;
+						message_v = '子节点固件校验通过，准备刷写';
+					} else if (nstage == 'flashing') {
+						active = true; ok_v = true; stage_v = 'flashing'; progress_v = 60;
+						message_v = '子节点正在刷写固件并重启（约 120 秒），请勿断电';
+					} else if (nstage == 'error') {
+						active = false; ok_v = false; stage_v = 'error'; progress_v = 0;
+						err_v = ns.message || '子节点固件升级失败';
+						message_v = '';
+					}
+				}
+				const max_age = Math.max(180, +(st.wait_time || 0) + 60);
+				if (active && ts > 0 && (time() - ts) > max_age) {
 					active = false;
 					ok_v = false;
 					if (!length(err_v))
@@ -2988,14 +3038,14 @@ const methods = {
 				return {
 					ok: ok_v,
 					active: active,
-					stage: st.stage || 'idle',
-					progress: +(st.progress || 0),
+					stage: stage_v,
+					progress: progress_v,
 					node_id: st.node_id || '',
 					proto: st.proto || '',
 					sent_bytes: +(st.sent_bytes || 0),
 					total_bytes: +(st.total_bytes || 0),
 					wait_time: +(st.wait_time || 0),
-					message: st.message || '',
+					message: message_v,
 					error: err_v,
 					ts: ts
 				};
@@ -4282,6 +4332,68 @@ const methods = {
 			const is_tp = (norm_proto == 'tplink-easymesh' || lc('' + (target_node.vendor || '')) == 'tp-link');
 			const net_maps = read_dhcp_arp_maps();
 			const target_ip = trim('' + (target_node.ip || net_maps.ip_by_mac[nid] || ''));
+
+			if (norm_proto == 'zmesh-ext') {
+				if (dry_run) {
+					return {
+						ok: true, active: false, stage: 'done', proto: 'zmesh-ext',
+						node_id: nid, progress: 100,
+						message: 'ZMesh 子节点远程升级通道就绪（未下发）', error: ''
+					};
+				}
+				const ctrl_ip = read_bridge_ipv4(g.bridge || 'br-lan');
+				if (!match(target_ip, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)) {
+					if (access(FW_UPLOAD_PATH))
+						unlink(FW_UPLOAD_PATH);
+					return { ok: false, error: '未解析到子节点的局域网 IP 地址，请确认节点在线' };
+				}
+				if (!match(ctrl_ip, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)) {
+					if (access(FW_UPLOAD_PATH))
+						unlink(FW_UPLOAD_PATH);
+					return { ok: false, error: '无法获取主控局域网 IP，不能提供固件下载地址' };
+				}
+				const sha = sha256_file_hex(FW_UPLOAD_PATH);
+				if (length(sha) < 64) {
+					if (access(FW_UPLOAD_PATH))
+						unlink(FW_UPLOAD_PATH);
+					return { ok: false, error: '固件 sha256 计算失败' };
+				}
+				const token = gen_random_hex16();
+				const rec_path = `/tmp/zmesh_fw_serve_${token}.json`;
+				write_json_file(rec_path, {
+					src: FW_UPLOAD_PATH,
+					size: fw_size,
+					ip: target_ip,
+					sha256: sha,
+					expires: time() + 300
+				});
+				if (access('/tmp/zmesh_fw_node_status.json'))
+					unlink('/tmp/zmesh_fw_node_status.json');
+				const fw_url = `http://${ctrl_ip}/cgi-bin/zmesh-fw?token=${token}`;
+				const r = zmesh_call_ready([ 'node-action', nid, 'upgrade',
+					sprintf('%J', {
+						fw_url: fw_url,
+						fw_size: fw_size,
+						fw_sha256: sha,
+						fw_keep_cfg: keep_cfg
+					}) ]);
+				if (!r.ok) {
+					if (access(rec_path))
+						unlink(rec_path);
+					if (access(FW_UPLOAD_PATH))
+						unlink(FW_UPLOAD_PATH);
+					return { ok: false, error: r.error || '向子节点下发固件升级指令失败' };
+				}
+				const disp = {
+					ok: true, active: true, stage: 'dispatched', proto: 'zmesh-ext',
+					node_id: nid, progress: 2, sent_bytes: 0, total_bytes: fw_size,
+					wait_time: 300,
+					message: '已向子节点下发固件升级指令，等待节点下载校验并重启',
+					error: '', ts: time()
+				};
+				write_json_file(UPGRADE_STATE_FILE, disp);
+				return disp;
+			}
 
 			if (!is_tp) {
 				if (!dry_run && access(FW_UPLOAD_PATH))
