@@ -1517,15 +1517,18 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 				/* Single-band opclass lists pin the band; ambiguous
 				 * lists (e.g. stock Realtek TYFCA1 advertising both
 				 * 2.4G and 5G opclasses) keep the band learned from
-				 * WSC M1 RF Bands or the live channel. */
-				nbands = (has_2g ? 1 : 0) + (has_5g ? 1 : 0) + (has_6g ? 1 : 0);
-				if (nbands == 1) {
-					if (has_6g)
-						radio_set_band(r, 2U, 1U);
-					else if (has_5g)
-						radio_set_band(r, 1U, 1U);
-					else if (has_2g)
-						radio_set_band(r, 0U, 1U);
+				 * WSC M1 RF Bands or the live channel. A band locked
+				 * from WSC M1 or a live channel is never re-derived. */
+				if (!r->band_locked) {
+					nbands = (has_2g ? 1 : 0) + (has_5g ? 1 : 0) + (has_6g ? 1 : 0);
+					if (nbands == 1) {
+						if (has_6g)
+							radio_set_band(r, 2U, 1U);
+						else if (has_5g)
+							radio_set_band(r, 1U, 1U);
+						else if (has_2g)
+							radio_set_band(r, 0U, 1U);
+					}
 				}
 				if (r->bw_mhz == 0U && max_bw > 0U)
 					r->bw_mhz = max_bw;
@@ -1555,13 +1558,21 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 						oc_band = 1U;
 					else if (oc >= 81U && oc <= 84U)
 						oc_band = 0U;
-					if (ch > 0U && r->channel == 0U) {
-						r->channel = ch;
-						if (oc_band <= 2U) {
-							radio_set_band(r, oc_band, 4U);
-							band_locked = true;
-						}
-					} else if (!band_locked && oc_band <= 2U) {
+					if (ch > 0U) {
+						/* Live channel is authoritative for
+						 * 2.4G/5G (stock agents misadvertise
+						 * band, e.g. Realtek TYFCA1); lock
+						 * it so later opclass lists cannot
+						 * flip it back. A 6G opclass is not
+						 * demoted by the channel number. */
+						if (!r->band_locked)
+							radio_set_band(r, (ch <= 14U) ? 0U :
+							      ((oc_band == 2U) ? 2U : 1U), 4U);
+						r->band_locked = 1U;
+						band_locked = true;
+						if (r->channel == 0U)
+							r->channel = ch;
+					} else if (!band_locked && !r->band_locked && oc_band <= 2U) {
 						radio_set_band(r, oc_band, 4U);
 						band_locked = true;
 					}
@@ -1594,11 +1605,17 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 		struct zmesh_radio_ir *r = &node->radios[ri];
 		if (!r->present)
 			continue;
-		if (r->channel > 14U && r->band == 0U)
+		/* Live channel is authoritative for 2.4G/5G (stock agents, e.g.
+		 * Realtek TYFCA1, misadvertise band); lock the derived band so
+		 * opclass-based inference cannot flip it back. */
+		if (r->channel > 14U && r->band == 0U) {
 			radio_set_band(r, 1U, 3U);
-		else if (r->channel >= 1U && r->channel <= 14U) {
-			if (r->band == 1U || (r->band == 2U && r->band_src < 4U) || r->band_src == 0U)
+			r->band_locked = 1U;
+		} else if (r->channel >= 1U && r->channel <= 14U) {
+			if (r->band == 1U || (r->band == 2U && r->band_src < 4U) || r->band_src == 0U) {
 				radio_set_band(r, 0U, 3U);
+				r->band_locked = 1U;
+			}
 		}
 		if (!r->htmode[0] && r->bw_mhz > 0U)
 			fill_radio_htmode(r, 0U);

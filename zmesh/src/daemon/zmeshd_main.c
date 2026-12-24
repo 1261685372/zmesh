@@ -1339,9 +1339,12 @@ static int upsert_node_idx(struct zmeshd_state *st,
 						dr->band = sr->band;
 						dr->band_src = sr->band_src;
 					} else if (dr->band_src == 0U && sr->band_src == 0U &&
-						   (sr->band != 0U || dr->channel <= 14U)) {
+							   !dr->band_locked &&
+							   (sr->band != 0U || dr->channel <= 14U)) {
 						dr->band = sr->band;
 					}
+					if (sr->channel > 0U && sr->band_locked)
+						dr->band_locked = 1U;
 					if (!zmesh_mac_is_zero(sr->ruid))
 						memcpy(dr->ruid, sr->ruid, 6U);
 					if (!zmesh_mac_is_zero(sr->bssid)) {
@@ -4307,13 +4310,25 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 		if (st->wsc_sess.peer_rf_bands == ZMESH_RENEW_2G ||
 		    st->wsc_sess.peer_rf_bands == ZMESH_RENEW_5G) {
 			uint8_t b = (st->wsc_sess.peer_rf_bands == ZMESH_RENEW_2G) ? 0U : 1U;
+			struct zmesh_node_ir *wn = &st->nodes[widx];
+			struct zmesh_radio_ir *rr = NULL;
 			uint8_t ri;
-			for (ri = 0U; ri < st->nodes[widx].radio_count &&
-			     ri < ZMESH_MAX_RADIOS; ++ri) {
-				struct zmesh_radio_ir *rr = &st->nodes[widx].radios[ri];
-				if (memcmp(rr->ruid, ruid, 6U) == 0 ||
-				    memcmp(rr->bssid, ruid, 6U) == 0)
-					rr->band = b;
+			for (ri = 0U; ri < wn->radio_count && ri < ZMESH_MAX_RADIOS; ++ri) {
+				if (memcmp(wn->radios[ri].ruid, ruid, 6U) == 0 ||
+				    memcmp(wn->radios[ri].bssid, ruid, 6U) == 0) {
+					rr = &wn->radios[ri];
+					break;
+				}
+			}
+			if (!rr && wn->radio_count < ZMESH_MAX_RADIOS) {
+				rr = &wn->radios[wn->radio_count++];
+				memset(rr, 0, sizeof(*rr));
+				memcpy(rr->ruid, ruid, 6U);
+				rr->present = true;
+			}
+			if (rr) {
+				rr->band = b;
+				rr->band_locked = 1U;
 			}
 		}
 	}

@@ -115,6 +115,9 @@ struct zmesh_radio_ir {
 	char            ssid[33];
 	char            power_level[16];   /* "high", "middle", "low", "" */
 	char            txpower_label[16]; /* human-readable level or "" */
+	/* Band was learned from an authoritative source (WSC M1 RF Bands or a
+	 * live channel); ambiguous 0x85 opclass lists must not overwrite it. */
+	uint8_t         band_locked;
 };
 
 struct zmesh_node_ir {
