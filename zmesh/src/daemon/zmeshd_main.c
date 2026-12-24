@@ -6181,10 +6181,31 @@ int main(int argc, char **argv)
 				uint8_t lc;
 				zmeshd_local_hapd_poll(&st->local_hapd, now);
 				for (lc = 0U; lc < st->local_hapd.client_count; ++lc) {
+					const struct zmesh_client_ir *lcl =
+						&st->local_hapd.clients[lc];
+					bool on_remote = false;
+					size_t rn;
+					uint8_t rc;
+					for (rn = 0U; rn < st->node_count && !on_remote; ++rn) {
+						for (rc = 0U; rc < st->node_client_cnt[rn]; ++rc) {
+							const struct zmesh_remote_sta *rs =
+								&st->node_clients[rn][rc];
+							if (memcmp(rs->info.mac, lcl->mac, 6U) == 0 &&
+							    now >= rs->last_seen_ms &&
+							    now - rs->last_seen_ms < 4000ULL) {
+								on_remote = true;
+								break;
+							}
+						}
+					}
+					/* Stale local_hapd entry while the STA is actively
+					 * reported by a remote node: do not let it flip
+					 * owner/assoc grace every poll. */
+					if (on_remote)
+						continue;
 					(void)zmeshd_roam_observe_sta(
 						&st->roam, st->net.local_mac, 0,
-						&st->local_hapd.clients[lc],
-						st->roam_cfg.roam_rssi_2g,
+						lcl, st->roam_cfg.roam_rssi_2g,
 						st->roam_cfg.roam_rssi_5g, now);
 				}
 				st->last_hapd_poll_ms = now;
