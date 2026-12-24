@@ -140,6 +140,8 @@ struct zmeshd_roam_engine {
 	uint32_t                     assoc_grace_ms;
 	uint32_t                     accept_lock_ms;
 	uint32_t                     cooldown_ms;
+	uint32_t                     anti_pingpong_ms;
+	int8_t                       anti_pingpong_rssi;
 	uint8_t                      weak_samples;
 	bool                         cooldown_enable;
 	bool                         anti_pingpong;
@@ -165,7 +167,8 @@ void zmeshd_roam_init(struct zmeshd_roam_engine *eng);
 void zmeshd_roam_set_timing(struct zmeshd_roam_engine *eng,
 			    uint32_t assoc_grace_ms, uint32_t accept_lock_ms,
 			    uint8_t weak_samples, bool cooldown_enable,
-			    uint32_t cooldown_sec, bool anti_pingpong);
+			    uint32_t cooldown_sec, bool anti_pingpong,
+			    uint32_t anti_pingpong_ms, int8_t anti_pingpong_rssi);
 
 struct zmesh_sta_track_entry *
 zmeshd_roam_find_sta(struct zmeshd_roam_engine *eng, const uint8_t sta_mac[6]);

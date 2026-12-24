@@ -24,12 +24,15 @@ void zmeshd_roam_init(struct zmeshd_roam_engine *eng)
 	eng->weak_samples   = 2U;
 	eng->cooldown_enable = false;
 	eng->anti_pingpong  = true;
+	eng->anti_pingpong_ms = (uint32_t)ZMESH_ROAM_ANTI_PINGPONG_MS;
+	eng->anti_pingpong_rssi = ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM;
 }
 
 void zmeshd_roam_set_timing(struct zmeshd_roam_engine *eng,
 			    uint32_t assoc_grace_ms, uint32_t accept_lock_ms,
 			    uint8_t weak_samples, bool cooldown_enable,
-			    uint32_t cooldown_sec, bool anti_pingpong)
+			    uint32_t cooldown_sec, bool anti_pingpong,
+			    uint32_t anti_pingpong_ms, int8_t anti_pingpong_rssi)
 {
 	if (!eng)
 		return;
@@ -39,6 +42,8 @@ void zmeshd_roam_set_timing(struct zmeshd_roam_engine *eng,
 	eng->cooldown_enable = cooldown_enable;
 	eng->cooldown_ms    = cooldown_sec ? cooldown_sec * 1000U : 45000U;
 	eng->anti_pingpong  = anti_pingpong;
+	eng->anti_pingpong_ms = anti_pingpong_ms ? anti_pingpong_ms : (uint32_t)ZMESH_ROAM_ANTI_PINGPONG_MS;
+	eng->anti_pingpong_rssi = anti_pingpong_rssi ? anti_pingpong_rssi : ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM;
 }
 
 static uint32_t roam_assoc_grace_ms(const struct zmeshd_roam_engine *eng)
@@ -730,12 +735,16 @@ static bool evaluate_one_sta_plan(const struct zmeshd_roam_engine *eng,
 		if (strcmp(cj->ssid, cur->ssid) != 0)
 			continue;
 		/* Anti-ping-pong: do not bounce straight back to the node we just
-		 * left unless the current signal is really bad (<= -80 dBm). */
+		 * left unless the current signal is really bad (<= configured
+		 * floor or <= weak threshold - 5 dB). */
 		if (eng->anti_pingpong && !zmesh_mac_is_zero(e->prev_owner_al) &&
 		    memcmp(cj->owner_al, e->prev_owner_al, 6U) == 0 &&
 		    now_ms >= e->prev_owner_ms &&
-		    now_ms - e->prev_owner_ms < ZMESH_ROAM_ANTI_PINGPONG_MS &&
-		    (int)cur_rssi > ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM)
+		    now_ms - e->prev_owner_ms < (eng->anti_pingpong_ms ?
+			eng->anti_pingpong_ms : (uint32_t)ZMESH_ROAM_ANTI_PINGPONG_MS) &&
+		    (int)cur_rssi > (int)(eng->anti_pingpong_rssi ?
+			eng->anti_pingpong_rssi : ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM) &&
+		    (int)cur_rssi > (int)(((e->band == 0U) ? thr_2g_dbm : thr_5g_dbm) - 5))
 			continue;
 		/* FG-ZRM-18: Single-band 2.4G IoT must NEVER receive 5G/6G candidate */
 		if (cj->band >= 1U && (e->cap_flags & ZMESH_STA_CAP_DUAL_BAND) == 0U)

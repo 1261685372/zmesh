@@ -2073,3 +2073,9 @@ msgstr "防乒乓保护"
 
 msgid "Block bouncing straight back to the previous node unless signal is <= -80 dBm"
 msgstr "除非信号 ≤ -80 dBm，否则阻止立即切回上一节点"
+
+msgid "Anti-Ping-Pong Window (ms)"
+msgstr "防乒乓保护时间窗口 (ms)"
+
+msgid "Anti-Ping-Pong Release RSSI (dBm)"
+msgstr "防乒乓放行信号阈值 (dBm)"

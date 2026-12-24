@@ -95,6 +95,8 @@ struct zmeshd_roam_cfg {
 	uint8_t          roam_weak_samples;
 	bool             roam_cooldown_enable;
 	bool             roam_anti_pingpong;
+	uint32_t         roam_anti_pingpong_ms;
+	int8_t           roam_anti_pingpong_rssi;
 	bool             roam_auto_steer;
 	bool             roam_force;
 	bool             fast_roam_offload;
@@ -411,6 +413,8 @@ static void init_default_roam_cfg(struct zmeshd_roam_cfg *rc)
 	rc->roam_weak_samples   = 2U;
 	rc->roam_cooldown_enable = false;
 	rc->roam_anti_pingpong  = true;
+	rc->roam_anti_pingpong_ms = (uint32_t)ZMESH_ROAM_ANTI_PINGPONG_MS;
+	rc->roam_anti_pingpong_rssi = ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM;
 	rc->roam_auto_steer     = true;
 	rc->roam_force          = false;
 	rc->fast_roam_offload   = true;
@@ -729,6 +733,10 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 		st->roam_cfg.roam_cooldown_enable = bv;
 	if (json_get_bool(buf, "roam_anti_pingpong", &bv))
 		st->roam_cfg.roam_anti_pingpong = bv;
+	if (json_get_int(buf, "roam_anti_pingpong_ms", &iv) && iv >= 5000 && iv <= 600000)
+		st->roam_cfg.roam_anti_pingpong_ms = (uint32_t)iv;
+	if (json_get_int(buf, "roam_anti_pingpong_rssi", &iv) && iv >= -95 && iv <= -40)
+		st->roam_cfg.roam_anti_pingpong_rssi = (int8_t)iv;
 	if (json_get_bool(buf, "roam_auto_steer", &bv))
 		st->roam_cfg.roam_auto_steer = bv;
 	if (json_get_bool(buf, "roam_force", &bv))
@@ -774,7 +782,9 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 			       st->roam_cfg.roam_weak_samples,
 			       st->roam_cfg.roam_cooldown_enable,
 			       st->roam_cfg.roam_cooldown_sec,
-			       st->roam_cfg.roam_anti_pingpong);
+			       st->roam_cfg.roam_anti_pingpong,
+			       st->roam_cfg.roam_anti_pingpong_ms,
+			       st->roam_cfg.roam_anti_pingpong_rssi);
 
 	st->dp.fast_offload = st->roam_cfg.fast_roam_offload;
 	zmesh_wipe_secret(s, sizeof(s));
@@ -5273,6 +5283,7 @@ static void format_roam_status_json(struct zmeshd_state *st, char *out, size_t o
 		"\"roam_assoc_grace_ms\":%u,\"roam_accept_lock_ms\":%u,"
 		"\"roam_weak_samples\":%u,\"roam_cooldown_enable\":%s,"
 		"\"roam_cooldown\":%u,\"roam_anti_pingpong\":%s,"
+		"\"roam_anti_pingpong_ms\":%u,\"roam_anti_pingpong_rssi\":%d,"
 		"\"local_radios\":[",
 		st->effective_11r ? "true" : "false",
 		roam_11r_mode_str(st->roam_cfg.roam_11r_mode),
@@ -5293,7 +5304,9 @@ static void format_roam_status_json(struct zmeshd_state *st, char *out, size_t o
 		(unsigned)st->roam_cfg.roam_weak_samples,
 		st->roam_cfg.roam_cooldown_enable ? "true" : "false",
 		(unsigned)st->roam_cfg.roam_cooldown_sec,
-		st->roam_cfg.roam_anti_pingpong ? "true" : "false");
+		st->roam_cfg.roam_anti_pingpong ? "true" : "false",
+		(unsigned)st->roam_cfg.roam_anti_pingpong_ms,
+		(int)st->roam_cfg.roam_anti_pingpong_rssi);
 
 	{
 		bool first = true;

@@ -2876,6 +2876,8 @@ const methods = {
 				roam_accept_lock_ms: +(g.roam_accept_lock_ms || 10000),
 				roam_weak_samples: +(g.roam_weak_samples || 2),
 				roam_anti_pingpong: (g.roam_anti_pingpong != '0'),
+				roam_anti_pingpong_ms: +(g.roam_anti_pingpong_ms || 60000),
+				roam_anti_pingpong_rssi: +(g.roam_anti_pingpong_rssi || -80),
 				roam_auto_steer: (g.roam_auto_steer != '0'),
 				roam_force: g.roam_force == '1',
 				backhaul_mode: g.backhaul_mode || 'auto',
@@ -3535,6 +3537,12 @@ const methods = {
 			const cds_raw = +(p.roam_cooldown ?? 45);
 			if (!(cds_raw >= 5 && cds_raw <= 3600))
 				return { ok: false, error: '漫游冷却时间需在 5..3600 秒之间（默认 45）' };
+			const appms_raw = +(p.roam_anti_pingpong_ms ?? 60000);
+			if (!(appms_raw >= 5000 && appms_raw <= 600000))
+				return { ok: false, error: '防乒乓保护时间需在 5000..600000 ms 之间（默认 60000）' };
+			const apprssi_raw = +(p.roam_anti_pingpong_rssi ?? -80);
+			if (!(apprssi_raw >= -95 && apprssi_raw <= -40))
+				return { ok: false, error: '防乒乓放行信号阈值需在 -95..-40 dBm 之间（默认 -80）' };
 
 			const bint = +(p.beacon_interval ?? 100);
 			if (bint < 40 || bint > 1000)
@@ -3683,6 +3691,8 @@ const methods = {
 				uci.set('zmesh', 'global', 'roam_cooldown_enable', p.roam_cooldown_enable ? '1' : '0');
 			if (p.roam_anti_pingpong != null)
 				uci.set('zmesh', 'global', 'roam_anti_pingpong', p.roam_anti_pingpong ? '1' : '0');
+			uci.set('zmesh', 'global', 'roam_anti_pingpong_ms', '' + int(appms_raw));
+			uci.set('zmesh', 'global', 'roam_anti_pingpong_rssi', '' + int(apprssi_raw));
 			uci.set('zmesh', 'global', 'roam_auto_steer', rauto_val ? '1' : '0');
 			uci.set('zmesh', 'global', 'roam_force', p.roam_force ? '1' : '0');
 			uci.set('zmesh', 'global', 'beacon_interval', '' + int(bint));
