@@ -17,6 +17,8 @@ const LED_MUTE_FLAG = '/var/run/zmesh-leds-muted';
 const LED_LOCATE_PID = '/tmp/zmesh-led-locate.pid';
 const LED_LOCATE_SNAP = '/tmp/zmesh-led-locate.json';
 const SR1010_NETLED_PID = '/var/run/sr1010-netled.pid';
+const STOCK_LED_TOGGLE = '/etc/rc.button/lights_toggle';
+const STOCK_LED_OFF = '/var/run/rtl9617c_leds_off';
 
 const LED_NETDEV_MODES = [
 	'link', 'link_10', 'link_100', 'link_1000', 'link_2500', 'link_5000', 'link_10000',
@@ -739,6 +741,8 @@ function has_panel_leds() {
 function is_local_leds_on(g) {
 	if (access(LED_MUTE_FLAG))
 		return false;
+	if (access(STOCK_LED_OFF))
+		return false;
 	return (g?.led_enabled != '0');
 }
 
@@ -888,6 +892,32 @@ function set_local_panel_leds(enable, persist_uci, uci_opt) {
 
 	if (!has_panel_leds())
 		return false;
+
+	/*
+	 * Boards with a physical LED button (TYFZA1/PT1570) ship the stock
+	 * /etc/rc.button/lights_toggle helper. Delegate local mute/unmute to it
+	 * when present so ZMesh and the physical button use the exact same
+	 * LED/pon-leds/PHY restore path and share /var/run/rtl9617c_leds_off.
+	 */
+	if (access(STOCK_LED_TOGGLE)) {
+		const stock_off = access(STOCK_LED_OFF) != null;
+		if (!want_on) {
+			writefile(LED_MUTE_FLAG, '1\n');
+			if (!stock_off)
+				system('ACTION=released /etc/rc.button/lights_toggle >/dev/null 2>&1');
+			if (access(LED_SNAP_CACHE))
+				unlink(LED_SNAP_CACHE);
+		} else {
+			if (access(LED_MUTE_FLAG))
+				unlink(LED_MUTE_FLAG);
+			if (stock_off)
+				system('ACTION=released /etc/rc.button/lights_toggle >/dev/null 2>&1');
+			if (access(LED_SNAP_CACHE))
+				unlink(LED_SNAP_CACHE);
+		}
+		signal_sr1010_netled();
+		return true;
+	}
 
 	if (!want_on) {
 		let snap = read_json_file(LED_SNAP_CACHE);
