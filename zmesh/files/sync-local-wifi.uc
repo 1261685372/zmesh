@@ -391,6 +391,7 @@ for (let r in radios) {
 		const ch = trim('' + (local_ov[`${rk}_channel`] || ''));
 		const ht = trim('' + (local_ov[`${rk}_htmode`] || ''));
 		const txp = trim('' + (local_ov[`${rk}_txpower`] || ''));
+		const lv = lc(trim('' + (local_ov[`${rk}_power_level`] || '')));
 		const dis = local_ov[`${rk}_disabled`];
 		if (length(ch) > 0)
 			set_if_diff(dev, 'channel', ch);
@@ -400,6 +401,11 @@ for (let r in radios) {
 			set_if_diff(dev, 'txpower', '' + int(+txp));
 		else if (txp == 'auto')
 			del_if_set(dev, 'txpower');
+		else if (lv in [ 'high', 'middle', 'low' ]) {
+			/* Same dBm mapping as the ZMesh-Ext radio_cfg txpower command */
+			const lv_dbm = (lv == 'high') ? 30 : ((lv == 'middle') ? 20 : 10);
+			set_if_diff(dev, 'txpower', '' + lv_dbm);
+		}
 		if (dis != null) {
 			radio_explicit_dis = (dis == '1');
 			set_if_diff(dev, 'disabled', radio_explicit_dis ? '1' : '0');

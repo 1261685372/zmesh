@@ -279,7 +279,7 @@ return view.extend({
 						E('label', {}, _('Node Name / Location Alias')),
 						aliasIn
 					]),
-					(!is1905 && !isExtAp) ? E('div', { 'class': 'zmesh-row' }, [
+					(!is1905 && !isExtAp && !aliasOnly) ? E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Per-Node SSID (leave empty for main SSID)')),
 						ssidOvIn
 					]) : ''
