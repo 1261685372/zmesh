@@ -78,6 +78,16 @@ else
 		uci set network.lan.ipaddr=192.168.1.1
 		uci set network.lan.netmask=255.255.255.0
 	fi
+	# Exiting agent mode must not leave WAN/WAN6 disabled.
+	for sec in $(net_sections); do
+		case "$sec" in
+			wan*) ;;
+			*) continue ;;
+		esac
+		uci -q get "network.$sec" >/dev/null 2>&1 || continue
+		uci set "network.$sec.disabled=0"
+		uci set "network.$sec.auto=1"
+	done
 	if uci -q get dhcp.lan >/dev/null 2>&1; then
 		uci set dhcp.lan.ignore=0
 		uci set dhcp.lan.dhcpv4=server
