@@ -502,6 +502,7 @@ static bool parse_one_sta_block(const struct zmesh_radio_ir *r,
 {
 	char *line, *savep = NULL;
 	uint8_t mac[6];
+	bool seen_flags = false, has_assoc = false, has_authz = false;
 
 	line = strtok_r(blk, "\n", &savep);
 	if (!line || strncmp(line, "FAIL", 4U) == 0 || !zmesh_parse_mac(line, mac))
@@ -519,7 +520,11 @@ static bool parse_one_sta_block(const struct zmesh_radio_ir *r,
 	cli_out->source_bit = ZMESH_CLI_SRC_LOCAL_HAPD;
 
 	while ((line = strtok_r(NULL, "\n", &savep)) != NULL) {
-		if (strncmp(line, "signal=", 7U) == 0) {
+		if (strncmp(line, "flags=", 6U) == 0) {
+			seen_flags = true;
+			has_assoc = (strstr(line, "[ASSOC]") != NULL);
+			has_authz = (strstr(line, "[AUTHORIZED]") != NULL);
+		} else if (strncmp(line, "signal=", 7U) == 0) {
 			int sig = atoi(line + 7U);
 			if (sig < 0 && sig >= -120)
 				cli_out->signal_dbm = (int8_t)sig;
@@ -541,6 +546,9 @@ static bool parse_one_sta_block(const struct zmesh_radio_ir *r,
 			cli_out->rrm_capable = true;
 		}
 	}
+	/* Ignore stale hostapd STA entries that are no longer associated/authorized */
+	if (seen_flags && (!has_assoc || !has_authz))
+		return false;
 	return true;
 }
 

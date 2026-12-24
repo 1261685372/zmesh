@@ -1702,6 +1702,7 @@ static void host_report_client(void *host_ctx, const uint8_t node_al[6],
 	uint8_t prev_owner_al[6] = { 0, 0, 0, 0, 0, 0 };
 	uint8_t prev_bssid[6] = { 0, 0, 0, 0, 0, 0 };
 	bool roamed_cross_node = false;
+	bool same_node_recent = false;
 
 	if (!st || !node_al || !cli || zmesh_mac_is_zero(cli->mac))
 		return;
@@ -1726,6 +1727,23 @@ static void host_report_client(void *host_ctx, const uint8_t node_al[6],
 			   !node_matches_radio_bssid(&st->nodes[idx], clean_cli.bssid)) {
 			memset(clean_cli.bssid, 0, 6U);
 			st->roam.unknown_bssid_dropped++;
+		}
+	}
+
+	/* If this MAC was already reported on this same node/BSS very recently,
+	 * a leftover local_hapd entry is a stale cache and must not be counted
+	 * as a fresh cross-node roam (would reset roam assoc grace each poll). */
+	{
+		uint8_t pc = st->node_client_cnt[idx];
+		for (c = 0U; c < pc && c < ZMESH_MAX_REMOTE_CLIENTS; ++c) {
+			const struct zmesh_remote_sta *ps = &st->node_clients[idx][c];
+			if (memcmp(ps->info.mac, cli->mac, 6U) == 0 &&
+			    memcmp(ps->info.bssid, clean_cli.bssid, 6U) == 0 &&
+			    now_ms >= ps->last_seen_ms &&
+			    now_ms - ps->last_seen_ms < 5000ULL) {
+				same_node_recent = true;
+				break;
+			}
 		}
 	}
 
@@ -1788,7 +1806,7 @@ static void host_report_client(void *host_ctx, const uint8_t node_al[6],
 						}
 						return;
 					}
-					if (!roamed_cross_node) {
+					if (!roamed_cross_node && !same_node_recent) {
 						memcpy(prev_owner_al, st->net.local_mac, 6U);
 						memcpy(prev_bssid, st->local_hapd.clients[lc].bssid, 6U);
 						roamed_cross_node = true;
