@@ -1430,6 +1430,11 @@ static int run_roam_hooks(struct zmeshd_state *st,
 /* ---- Vendor-agnostic zmesh_mod_host_api callbacks ---- */
 
 static void build_host_api(struct zmeshd_state *st, struct zmesh_mod_host_api *host);
+static int host_send_autocfg_resp(void *host_ctx, const uint8_t dst_mac[6],
+				  uint16_t mid, uint8_t band, bool include_ext);
+static int host_send_ctrl_topo_resp(void *host_ctx, const uint8_t dst_mac[6],
+				    uint16_t mid, bool include_ext);
+static int host_send_topo_query(void *host_ctx, const uint8_t dst_mac[6]);
 #ifndef ZMESH_NO_WSC
 static bool host_peer_admitted(void *host_ctx, const uint8_t src_mac[6]);
 #endif
