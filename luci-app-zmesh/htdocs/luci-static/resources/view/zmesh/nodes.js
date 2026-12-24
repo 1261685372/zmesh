@@ -550,10 +550,15 @@ return view.extend({
 			var isOnline = isLocal || (n.online !== false && !n.blocked);
 			var isFttr = !!(n.fttr_merged || n.is_fttr_onu || n.backhaul_type === 'fttr');
 			var bhTone = !isOnline ? 'muted' : (isFttr ? 'accent' : (n.backhaul_type === 'wired' ? 'ok' : 'purple'));
-			var badges = [
-				isLocal ? api.pill('accent', dash.role === 'master' ? _('Wired Controller') : (dash.role === 'agent' ? _('Agent') : _('Controller'))) : api.pill(bhTone, api.backhaulLabel(n.backhaul_type)),
-				api.pill('muted', api.protoTag(n))
-			];
+			var badges = [];
+			if (isLocal) {
+				badges.push(api.pill('accent', dash.role === 'master' ? _('Wired Controller') : (dash.role === 'agent' ? _('Agent') : _('Controller'))));
+			} else {
+				if (n.role === 'controller' || n.role === 'master')
+					badges.push(api.pill('accent', _('Main Controller')));
+				badges.push(api.pill(bhTone, api.backhaulLabel(n.backhaul_type)));
+			}
+			badges.push(api.pill('muted', api.protoTag(n)));
 			if (isFttr && n.onu_rx_dbm !== undefined && n.onu_rx_dbm !== null) {
 				var optTone = (n.optical_health === 'weak') ? 'warn' : (isOnline ? 'ok' : 'muted');
 				badges.push(api.pill(optTone, (n.optical_health === 'weak' ? _('Weak Optical') : _('Optical OK')) + ' (' + Number(n.onu_rx_dbm).toFixed(1) + 'dBm)'));
@@ -586,6 +591,9 @@ return view.extend({
 			var detailLine = '';
 			if (n.role === 'master') {
 				detailLine = _('Wired Controller Mode (local Wi-Fi excluded from Mesh)');
+			} else if (n.role === 'controller' && !isLocal) {
+				detailLine = _('Main Controller') + ' · ' + api.backhaulLabel(n.backhaul_type) +
+					(n.backhaul_port ? (' (' + n.backhaul_port + ')') : '');
 			} else if (isExtAp && (!n.radios || !n.radios.length)) {
 				detailLine = _('Third-party Wired AP') +
 					(n.backhaul_port ? (' (' + (n.link_port_shared ? _('via') : _('Uplink')) + ' ' + n.backhaul_port + (n.link_port_shared ? (' ' + _('Shared Port')) : '') + ')') : '');
@@ -598,6 +606,8 @@ return view.extend({
 					var pwrStr = r.txpower_label ? _(r.txpower_label) : ((r.txpower && Number(r.txpower) > 0) ? (r.txpower + 'dBm') : (n.proto === 'controller' ? _('Auto Power') : _('Power Unreported')));
 					return bTag + ': ' + (r.disabled ? _('Disabled') : ('CH ' + r.channel + htStr + ' · ' + pwrStr + utilStr));
 				}).join('  |  ') || _('Waiting for wireless radio capability report...');
+				if (isLocal && dash.role === 'agent')
+					detailLine += '  ·  ' + _('Uplink') + ': ' + (n.backhaul_port || '-') + ' (' + api.backhaulLabel(n.backhaul_type) + ')';
 			}
 
 			var caps = n.capabilities || {};

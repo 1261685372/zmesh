@@ -950,11 +950,14 @@ return view.extend({
 					E('div', { 'class': 'zmesh-head' }, [
 						E('div', {}, [
 							E('h3', { 'class': 'zmesh-title' }, _('Network Topology')),
-							E('div', { 'class': 'zmesh-sub' }, _('Shows each node link type and rate; click any node to inspect ports, LEDs, and connected clients'))
+							E('div', { 'class': 'zmesh-sub' }, isAgent ?
+								_('Agent mode shows only this node and its controller; open the controller Web UI for the full cluster topology') :
+								_('Shows each node link type and rate; click any node to inspect ports, LEDs, and connected clients'))
 						]),
 						E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;' }, [
 							d.l2_ready ? api.pill('accent', _('IEEE 1905.1 Ready')) : '',
 							d.lldp_ready ? api.pill('cyan', _('LLDP Neighbor Discovery')) : '',
+							ctrlUrl ? E('a', { 'class': 'zmesh-btn zmesh-btn-sm', 'href': ctrlUrl, 'target': '_blank', 'rel': 'noopener' }, _('Open Controller Web UI')) : '',
 							topoToggleBtn
 						])
 					]),

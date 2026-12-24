@@ -675,6 +675,18 @@ function read_bridge_fdb(bridge) {
 	return port_by_mac;
 }
 
+function read_bridge_ipv4(bridge) {
+	if (!match('' + (bridge ?? ''), /^[A-Za-z0-9_.-]{1,24}$/))
+		return '';
+	const p = popen(`ip -4 -o addr show dev ${shell_quote(bridge)} 2>/dev/null`, 'r');
+	if (!p)
+		return '';
+	const raw = p.read('all') || '';
+	p.close();
+	const m = match(raw, /inet ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/);
+	return (m && m[1]) ? m[1] : '';
+}
+
 function is_led_exempt(lc_name) {
 	return (index(lc_name, 'los') >= 0 || index(lc_name, 'red:') == 0);
 }
@@ -1647,6 +1659,8 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 	if (type(lan_ip) == 'array')
 		lan_ip = lan_ip[0] || '';
 	lan_ip = '' + lan_ip;
+	if (!length(lan_ip))
+		lan_ip = read_bridge_ipv4(bridge);
 
 	const model_raw = trim_file('/tmp/sysinfo/model') || trim_file('/tmp/sysinfo/board_name') || 'OpenWrt Router';
 	const vendor_guess = split(model_raw, /\s+/)[0] || 'OpenWrt';
@@ -1658,15 +1672,39 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 	if (!valid_mac(agent_ctrl_mac))
 		agent_ctrl_mac = '';
 	const agent_ctrl_ip = agent_mode ? lc('' + (agent_info.controller_ip || '')) : '';
+	let uplink_port = '';
+	let agent_backhaul = 'wired';
+	if (agent_mode) {
+		if (length(agent_ctrl_mac) && fdb_map[agent_ctrl_mac])
+			uplink_port = fdb_map[agent_ctrl_mac];
+		if (!length(uplink_port)) {
+			for (let bp in (glob(`/sys/class/net/${bridge}/brif/*`) || [])) {
+				const bn = basename(bp);
+				if (match(bn, /^(pon|fttr|wan|eth)[0-9]*$/)) {
+					uplink_port = bn;
+					break;
+				}
+			}
+		}
+		const abh = (agent_info.status && agent_info.status.backhaul) ? lc('' + agent_info.status.backhaul) : '';
+		if (abh == 'wifi' || abh == 'wireless')
+			agent_backhaul = 'wds';
+		else if (abh == 'wired')
+			agent_backhaul = 'wired';
+		else
+			agent_backhaul = (length(uplink_port) && is_wireless_bridge_port(uplink_port)) ? 'wds' : 'wired';
+	}
 	const has_local_wifi = (length(wifi_info.radios) > 0 || length(glob('/sys/class/ieee80211/phy*') || []) > 0);
 	const eff_local_role = (!has_local_wifi && (local_role == 'controller' || local_role == 'auto')) ? 'master' : local_role;
 	const local_driver = has_local_wifi ? wifi_info.driver : 'ac-wired';
 	const has_local_leds = has_panel_leds();
 	const local_led_on = is_local_leds_on(g);
-	const port_info = read_local_ports(bridge, uci, eff_local_role, '');
+	const port_info = read_local_ports(bridge, uci, eff_local_role, uplink_port);
 
 	const mesh_macs = {};
 	mesh_macs[ctrl_mac] = true;
+	if (length(agent_ctrl_mac))
+		mesh_macs[agent_ctrl_mac] = true;
 	const br_mac_live = lc(trim_file(`/sys/class/net/${bridge}/address`));
 	if (valid_mac(br_mac_live))
 		mesh_macs[br_mac_live] = true;
@@ -1791,6 +1829,8 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 	for (let mac, port in fdb_map) {
 		if (is_wireless_bridge_port(port) || mesh_macs[mac] || known_macs[mac])
 			continue;
+		if (agent_mode && length(uplink_port) && port == uplink_port)
+			continue;
 		if (!net_maps.ip_by_mac[mac] && !net_maps.arp_alive[mac])
 			continue;
 		known_macs[mac] = true;
@@ -1837,14 +1877,14 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 		custom_alias: ctrl_ov.alias || '',
 		ip: lan_ip,
 		br_mac: ctrl_mac,
-		hops: 0,
+		hops: agent_mode ? 1 : 0,
 		online: true,
 		blocked: false,
 		admitted: true,
 		need_re_pair: false,
 		tx_status: 'synced',
-		backhaul_type: 'local',
-		backhaul_port: '',
+		backhaul_type: agent_mode ? agent_backhaul : 'local',
+		backhaul_port: agent_mode ? uplink_port : '',
 		parent_node_id: (agent_mode && length(agent_ctrl_mac)) ? agent_ctrl_mac : '',
 		light_state: local_led_on ? 1 : 0,
 		led_state: local_led_on ? 'on' : 'off',
@@ -1931,8 +1971,8 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 			need_re_pair: !!r.need_re_pair,
 			tx_status: (r.admitted === false) ? 'not_admitted' : (r.tx_status || (is_online_node ? 'synced' : 'offline')),
 			ssh_managed: !!r.ssh_managed,
-			backhaul_type: item.norm_bh,
-			backhaul_port: bh_port ? uc(bh_port) : '',
+			backhaul_type: (agent_mode && am == agent_ctrl_mac) ? agent_backhaul : item.norm_bh,
+			backhaul_port: bh_port ? uc(bh_port) : ((agent_mode && am == agent_ctrl_mac) ? uplink_port : ''),
 			link_port_shared: !!(length(bh_port) > 0 && (port_node_count[bh_port] || 0) > 1),
 			rx_ifname: bh_port,
 			host_port_mbps: bh_spd,
@@ -1964,6 +2004,7 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 		if (!has_ctrl_node) {
 			const cov = lookup_override(overrides, agent_ctrl_mac);
 			const chost = net_maps.host_by_mac[agent_ctrl_mac] || '';
+			const ctrl_label = '主路由 (Controller)';
 			push(nodes, {
 				node_id: agent_ctrl_mac,
 				al_mac: agent_ctrl_mac,
@@ -1972,11 +2013,11 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 				proto_id: 'zmesh_ext',
 				profile_id: 'controller',
 				vendor: 'ZMesh',
-				model: 'ZMesh Controller',
-				product_name: 'ZMesh Controller',
+				model: 'Controller',
+				product_name: 'Controller',
 				hostname: chost,
-				name: chost || 'ZMesh Controller',
-				alias: cov.alias || chost || 'ZMesh Controller',
+				name: ctrl_label,
+				alias: cov.alias || ctrl_label,
 				custom_alias: cov.alias || '',
 				ip: agent_ctrl_ip || net_maps.ip_by_mac[agent_ctrl_mac] || '',
 				br_mac: agent_ctrl_mac,
@@ -1985,8 +2026,8 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 				blocked: false,
 				need_re_pair: false,
 				tx_status: 'synced',
-				backhaul_type: 'local',
-				backhaul_port: '',
+				backhaul_type: agent_backhaul,
+				backhaul_port: uplink_port,
 				parent_node_id: '',
 				ports: [],
 				radios: [],
@@ -2510,6 +2551,8 @@ const methods = {
 				last_reject: (ast && ast.last_reject) ? ('' + ast.last_reject) : '',
 				last_log: (ast && ast.last_log) ? ('' + ast.last_log) : '',
 				controller_mac: (ast && ast.controller_mac) ? lc('' + ast.controller_mac) : '',
+				backhaul: (ast && ast.backhaul) ? ('' + ast.backhaul) : '',
+				uplink_if: (ast && ast.uplink_if) ? ('' + ast.uplink_if) : '',
 				running: agent_running,
 				present: !!ast
 			};

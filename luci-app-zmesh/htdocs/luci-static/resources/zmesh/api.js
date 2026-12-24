@@ -406,6 +406,8 @@ function backhaulLabel(bh) {
 		return _('MWDS Wireless');
 	if (bh === 'wds')
 		return _('WDS Wireless');
+	if (bh === 'local')
+		return _('Local');
 	return _('802.11s Wireless Backhaul');
 }
 
@@ -816,6 +818,10 @@ function renderMeshTopologySvg(nodes, onSelectNode) {
 			} else if (isOnline) {
 				if (n.role === 'master') {
 					bottomText = cliList.length ? _('Standalone AC · LAN clients: %d').format(cliList.length) : _('Standalone AC Mode (local Wi-Fi independent)');
+				} else if (n.role === 'controller') {
+					bottomText = _('Main Controller') + (n.backhaul_type ? (' · ' + backhaulLabel(n.backhaul_type)) : '');
+				} else if (n.profile_id === 'local_agent') {
+					bottomText = _('Uplink: %s · Clients: %d').format(n.backhaul_port || backhaulLabel(n.backhaul_type), cliList.length);
 				} else if (wifiCnt > 0 && (wiredCnt + lanCnt) > 0) {
 					bottomText = (lanCnt > 0 ? _('Wireless %d · LAN %d') : _('Wireless %d · Wired %d')).format(wifiCnt, wiredCnt + lanCnt);
 				} else {

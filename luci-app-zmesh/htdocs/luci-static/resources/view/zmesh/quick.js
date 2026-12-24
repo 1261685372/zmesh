@@ -283,7 +283,7 @@ return view.extend({
 					el.removeAttribute('disabled');
 			});
 			if (saveBtn)
-				saveBtn.textContent = meshOn ? _('Save & Sync Mesh') : _('Save (Stop Mesh Service)');
+				saveBtn.textContent = meshOn ? (roleSel.value === 'agent' ? _('Save') : _('Save & Sync Mesh')) : _('Save (Stop Mesh Service)');
 			renderBssSlots();
 		}
 
@@ -327,6 +327,8 @@ return view.extend({
 						ui.addTimeLimitedNotification(null, E('p', {}, [ String(r.error || '') ]), 4000, 'danger');
 					else if (!wantOn)
 						ui.addTimeLimitedNotification(null, E('p', {}, _('Mesh service disabled; background daemon stopped')), 3000, 'notice');
+					else if (r && r.role === 'agent')
+						ui.addTimeLimitedNotification(null, E('p', {}, _('Saved; wireless settings are delivered by the controller')), 3000, 'notice');
 					else if (r && Number(r.not_admitted || 0) > 0)
 						ui.addTimeLimitedNotification(null, E('p', {}, [ _('Settings saved, but ') + String(r.not_admitted) + _(' node(s) were skipped because they are not admitted yet. Open Pair on Mesh Nodes to authorize them.') ]), 6000, 'warning');
 					else
@@ -335,7 +337,7 @@ return view.extend({
 					saveBtn.removeAttribute('disabled');
 				});
 			}
-		}, cfg.enabled ? _('Save & Sync Mesh') : _('Save (Stop Mesh Service)'));
+		}, cfg.enabled ? (roleSel.value === 'agent' ? _('Save') : _('Save & Sync Mesh')) : _('Save (Stop Mesh Service)'));
 
 		enInput.addEventListener('change', applyLockState);
 		roleSel.addEventListener('change', applyLockState);
