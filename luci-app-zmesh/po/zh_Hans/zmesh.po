@@ -2087,8 +2087,8 @@ msgid "This band channel cannot be changed by the vendor firmware"
 msgstr "该频段信道无法通过原厂固件修改"
 
 
-msgid "XxEasyMesh (H3C / Realtek Original Firmware)"
-msgstr "XxEasyMesh（H3C / Realtek 原厂固件扩展）"
+msgid "XxEasyMesh (Xx Protocol Extensions)"
+msgstr "XxEasyMesh（Xx协议扩展）"
 
 msgid "Independent original-firmware extension driver: H3C HL202-DU MTK Turnkey M2/registration, Realtek TYFCA1 explicit 0x8B channel sync, 0x8006 radio actions; future vendor protocols live here"
 msgstr "独立原厂扩展驱动：H3C HL202-DU MTK Turnkey M2/注册流程、Realtek TYFCA1 显式 0x8B 信道同步、0x8006 射频操作；后续原厂协议统一放这里"

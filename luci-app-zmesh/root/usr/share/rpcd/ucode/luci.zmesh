@@ -2338,7 +2338,7 @@ function build_protocols_info(g, mods, profs, has_local_wifi, lldp_ready) {
 		},
 		{
 			id: 'xxeasymesh',
-			vendor: 'XxEasyMesh (H3C / Realtek Original Firmware)',
+			vendor: 'XxEasyMesh (Xx Protocol Extensions)',
 			oui: 'H3C 44:76:09 / Realtek RTL8198D·TYFCA1',
 			status: m_xem ? (m_xem.mode != 'dynamic' ? 'native' : 'plugin') : 'unloaded',
 			note: m_xem ? 'Independent original-firmware extension driver: H3C HL202-DU MTK Turnkey M2/registration, Realtek TYFCA1 explicit 0x8B channel sync, 0x8006 radio actions; future vendor protocols live here' : UNLOADED_NOTE
