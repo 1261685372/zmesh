@@ -739,9 +739,9 @@ function has_panel_leds() {
 }
 
 function is_local_leds_on(g) {
+	if (access(STOCK_LED_TOGGLE))
+		return !access(STOCK_LED_OFF);
 	if (access(LED_MUTE_FLAG))
-		return false;
-	if (access(STOCK_LED_OFF))
 		return false;
 	return (g?.led_enabled != '0');
 }
@@ -901,15 +901,17 @@ function set_local_panel_leds(enable, persist_uci, uci_opt) {
 	 */
 	if (access(STOCK_LED_TOGGLE)) {
 		const stock_off = access(STOCK_LED_OFF) != null;
+		/* The stock helper owns /var/run/rtl9617c_leds_off; drop any
+		 * stale ZMesh mute flag so physical-button and ZMesh state
+		 * cannot disagree. */
+		if (access(LED_MUTE_FLAG))
+			unlink(LED_MUTE_FLAG);
 		if (!want_on) {
-			writefile(LED_MUTE_FLAG, '1\n');
 			if (!stock_off)
 				system('ACTION=released /etc/rc.button/lights_toggle >/dev/null 2>&1');
 			if (access(LED_SNAP_CACHE))
 				unlink(LED_SNAP_CACHE);
 		} else {
-			if (access(LED_MUTE_FLAG))
-				unlink(LED_MUTE_FLAG);
 			if (stock_off)
 				system('ACTION=released /etc/rc.button/lights_toggle >/dev/null 2>&1');
 			if (access(LED_SNAP_CACHE))
@@ -1011,7 +1013,7 @@ function locate_local_panel_leds() {
 		return false;
 
 	const payload = {
-		muted: !!access(LED_MUTE_FLAG),
+		muted: access(STOCK_LED_TOGGLE) ? !!access(STOCK_LED_OFF) : !!access(LED_MUTE_FLAG),
 		uci_leds: load_uci_led_sysfs_set(),
 		leds: leds
 	};
@@ -1028,7 +1030,7 @@ function locate_local_panel_leds() {
 		"for (let nm in names) { const p = '/sys/class/leds/' + nm; const mb = leds[nm].max_brightness || '1'; if (access(p + '/brightness')) writefile(p + '/brightness', (on ? mb : '0') + '\\n'); } " +
 		"sleep(500); " +
 		"} " +
-		"const muted = access('/var/run/zmesh-leds-muted') || !!d.muted; " +
+		"const muted = (access('/etc/rc.button/lights_toggle') ? access('/var/run/rtl9617c_leds_off') : access('/var/run/zmesh-leds-muted')) || !!d.muted; " +
 		"let need_init = false; " +
 		"for (let nm in names) { " +
 		"const p = '/sys/class/leds/' + nm; const s = leds[nm]; " +
@@ -2908,7 +2910,7 @@ const methods = {
 				essid_suffix: sfx,
 				mlo_enable: g.mlo_enable != '0',
 				wifi5_compat: g.wifi5_compat == '1',
-				led_enabled: g.led_enabled != '0',
+				led_enabled: is_local_leds_on(g),
 				iot_enabled: g.iot_enabled == '1',
 				iot_ssid: g.iot_ssid || (ssid_base + '-IoT'),
 				iot_key: g.iot_key || '',
