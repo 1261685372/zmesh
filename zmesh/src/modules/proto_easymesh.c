@@ -185,11 +185,13 @@ static int em_pick_radio(const struct zmesh_node_ir *target, uint8_t band,
 
 		if (!r->present)
 			continue;
-		band_ok = (r->band == band);
 		/* Some stock EasyMesh 0x83/0x85 reports leave both radios tagged
-		 * 5G (e.g. Realtek TYFCA1); the channel number disambiguates. */
-		if (!band_ok && r->channel > 0U)
+		 * 5G (e.g. Realtek TYFCA1); when a live channel is known it is
+		 * more reliable than the parsed band field. */
+		if (r->channel > 0U)
 			band_ok = (band == 0U) ? (r->channel <= 14U) : (r->channel > 14U);
+		else
+			band_ok = (r->band == band);
 		if (!band_ok)
 			continue;
 		if (!zmesh_mac_is_zero(r->ruid))

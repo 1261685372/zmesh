@@ -963,12 +963,21 @@ static void classify_easymesh_node(struct zmesh_node_ir *nd)
 
 	if (!nd)
 		return;
+	/* Only standard EasyMesh nodes get these vendor profiles; never
+	 * relabel zmesh-agent / ZMesh-Ext satellites that happen to share a
+	 * model name such as Tianyi TYFCA1. */
+	if (nd->proto_id[0] && strcmp(nd->proto_id, "easymesh") != 0)
+		return;
 	v = easymesh_vendor_of(nd);
 	if (v == ZMESH_EM_VENDOR_H3C) {
 		(void)snprintf(nd->profile_id, sizeof(nd->profile_id), "h3c_hl202du");
-		if (!nd->vendor[0] || strcasecmp(nd->vendor, "WFA EasyMesh") == 0)
+		/* H3C's WSC M1 advertises MTK's generic "mediatek"/"MTK 0000"
+		 * identity; keep the human-facing H3C model for the UI. */
+		if (!nd->vendor[0] || strcasecmp(nd->vendor, "WFA EasyMesh") == 0 ||
+		    strcasecmp(nd->vendor, "mediatek") == 0)
 			(void)snprintf(nd->vendor, sizeof(nd->vendor), "H3C");
-		if (!nd->model[0] || is_generic_model_name(nd->model))
+		if (!nd->model[0] || is_generic_model_name(nd->model) ||
+		    strcasecmp(nd->model, "MTK 0000") == 0)
 			(void)snprintf(nd->model, sizeof(nd->model), "HL202-DU");
 	} else if (v == ZMESH_EM_VENDOR_REALTEK) {
 		(void)snprintf(nd->profile_id, sizeof(nd->profile_id), "realtek_tyfca1");
