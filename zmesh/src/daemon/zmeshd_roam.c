@@ -305,14 +305,15 @@ zmeshd_roam_observe_sta(struct zmeshd_roam_engine *eng,
 			if (!e->has_rssi) {
 				e->rssi_q4 = sample_q4;
 				e->has_rssi = true;
-			} else if ((int)norm <= (int)eff_thr - 6 &&
-				   (int)e->rssi_q4 - (int)sample_q4 >= 128) {
-				/* Steep cliff plunge (>= 8 dB into <= thr - 6 dB): fast 7/8 tracking */
+			} else if ((int)norm <= (int)eff_thr &&
+				   (int)e->rssi_q4 - (int)sample_q4 >= 16) {
+				/* Inside weak zone and dropping: track the sample 7/8 so
+				 * steering reacts in ~1-2 polls instead of lagging behind
+				 * the real signal by 15-20 dB. */
 				int num = (int)e->rssi_q4 + 7 * (int)sample_q4;
 				e->rssi_q4 = (int16_t)((num < 0) ? ((num - 4) / 8) : ((num + 4) / 8));
-			} else if ((int)norm <= (int)eff_thr &&
-				   (int)e->rssi_q4 - (int)sample_q4 >= 128) {
-				/* Fast walk drop (>= 8 dB into weak zone): asymmetric 6/8 tracking */
+			} else if ((int)e->rssi_q4 - (int)sample_q4 >= 128) {
+				/* Steep drop before crossing the threshold: 6/8 tracking */
 				int num = 2 * (int)e->rssi_q4 + 6 * (int)sample_q4;
 				e->rssi_q4 = (int16_t)((num < 0) ? ((num - 4) / 8) : ((num + 4) / 8));
 			} else {
