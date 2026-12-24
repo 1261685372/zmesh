@@ -729,6 +729,15 @@ function local_led_helper_start() {
 		system('/etc/init.d/pon-leds start >/dev/null 2>&1');
 }
 
+function stock_led_toggle() {
+	/* The stock script debounces physical button bounce for 1.5 s; clear
+	 * its timestamp before a programmatic ZMesh toggle so rapid UI clicks
+	 * and physical-button/ZMesh interleaving always take effect. */
+	if (access('/var/run/rtl9617c_lights_toggle.ts'))
+		unlink('/var/run/rtl9617c_lights_toggle.ts');
+	system('ACTION=released /etc/rc.button/lights_toggle >/dev/null 2>&1');
+}
+
 function has_panel_leds() {
 	for (let lp in (glob('/sys/class/leds/*') || [])) {
 		const nm = lc(basename(lp));
@@ -908,12 +917,12 @@ function set_local_panel_leds(enable, persist_uci, uci_opt) {
 			unlink(LED_MUTE_FLAG);
 		if (!want_on) {
 			if (!stock_off)
-				system('ACTION=released /etc/rc.button/lights_toggle >/dev/null 2>&1');
+				stock_led_toggle();
 			if (access(LED_SNAP_CACHE))
 				unlink(LED_SNAP_CACHE);
 		} else {
 			if (stock_off)
-				system('ACTION=released /etc/rc.button/lights_toggle >/dev/null 2>&1');
+				stock_led_toggle();
 			if (access(LED_SNAP_CACHE))
 				unlink(LED_SNAP_CACHE);
 		}
