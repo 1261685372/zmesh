@@ -135,7 +135,10 @@ generate_json_config() {
 	fi
 
 	mkdir -p "$RUN_DIR"
-	chmod 700 "$RUN_DIR" 2>/dev/null || true
+	# hostapd runs as user/group 'network' under ujail and must reply to
+	# zmeshd's local_hapd cmd/ev sockets in this directory; keep it traversable
+	# for the network group (files inside stay 0600/0660).
+	chmod 755 "$RUN_DIR" 2>/dev/null || true
 	(
 		umask 077
 		cat > "${CONF_JSON}.tmp.$$" <<EOF
