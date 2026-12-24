@@ -2096,25 +2096,31 @@ static zmesh_err_t wsc_build_m2_attrs(struct zmesh_wsc_session *sess,
 
 	if (!sess || !sess->active || !ruid || !intent || !m2 || !m2_len)
 		return ZMESH_ERR_INVAL;
-	/* H3C HL202-DU / MTK Turnkey M2 quirk: match MTK's WSC M2 attribute set
-	 * (verified against XxEasyMesh H3C captures). Keep this isolated so
-	 * generic/other EasyMesh agents keep the ZWRT defaults. */
-	if (sess->m2_mtk_turnkey) {
-		mfr = "mediatek";
-		model_name = "MTK 0000";
-		model_number = "v2.0.2";
-		serial_number = "22233333-768367373646";
-		device_name = "ENROLEE";
-		encr_flags = 0x000FU;
-		config_methods = 0x0680U;
-		assoc_state = 0x0001U;
-		dev_pass_id = 0x0004U;
-	}
-	/* Realtek RTL8198D/TYFCA1 reads Multi-AP Extension (id=6) from the
-	 * outer WSC VendorExt attribute, not only from encrypted credentials. */
-	if (sess->m2_outer_map_ext) {
-		outer_ext = wfa_map_ext;
-		outer_ext_len = sizeof(wfa_map_ext);
+	/* Generic override path filled by a vendor protocol module's prepare_m2
+	 * hook (e.g. XxEasyMesh). Core keeps only generic ZWRT defaults. */
+	if (sess->m2_ov.active) {
+		if (sess->m2_ov.manufacturer[0])
+			mfr = sess->m2_ov.manufacturer;
+		if (sess->m2_ov.encr_flags)
+			encr_flags = sess->m2_ov.encr_flags;
+		if (sess->m2_ov.config_methods)
+			config_methods = sess->m2_ov.config_methods;
+		if (sess->m2_ov.assoc_state)
+			assoc_state = sess->m2_ov.assoc_state;
+		if (sess->m2_ov.dev_pass_id)
+			dev_pass_id = sess->m2_ov.dev_pass_id;
+		if (sess->m2_ov.model_name[0])
+			model_name = sess->m2_ov.model_name;
+		if (sess->m2_ov.model_number[0])
+			model_number = sess->m2_ov.model_number;
+		if (sess->m2_ov.serial_number[0])
+			serial_number = sess->m2_ov.serial_number;
+		if (sess->m2_ov.device_name[0])
+			device_name = sess->m2_ov.device_name;
+		if (sess->m2_ov.outer_map_ext) {
+			outer_ext = wfa_map_ext;
+			outer_ext_len = sizeof(wfa_map_ext);
+		}
 	}
 	if (!mfr || mfr[0] == '\0')
 		mfr = "ZWRT";
@@ -2184,8 +2190,8 @@ static zmesh_err_t wsc_build_m2_attrs(struct zmesh_wsc_session *sess,
 			encr_type = 0x0008U;
 		}
 		auth_flags_m2 = peer_has_sae ? 0x0063U : 0x0023U;
-		if (sess->m2_mtk_turnkey)
-			auth_flags_m2 = 0x0063U;
+		if (sess->m2_ov.active && sess->m2_ov.auth_flags)
+			auth_flags_m2 = sess->m2_ov.auth_flags;
 
 		/* WFA Multi-AP §17.2.2 Table 31: flat ConfigData inside Encrypted Settings + KWA */
 		if (!wsc_put_attr(plain, 240U, &plain_off, WSC_ATTR_SSID, eff_ssid, (uint16_t)slen) ||
@@ -3291,63 +3297,9 @@ zmesh_err_t zmesh_1905_build_ctrl_topo_resp_tlvs(uint8_t *tlv_buf, size_t tlv_ca
 }
 
 /* -------------------------------------------------------------------------
- * EasyMesh Channel Selection (0x8006/0x8007) and Realtek/TYFCA1 preference
- * tables. This is controller-side standard Multi-AP signaling; H3C/Realtek
- * vendor quirks are limited to the explicit 0x8B preference list that
- * Realtek's best-channel picker requires.
+ * Generic EasyMesh Channel Selection (0x8006/0x8007). Vendor-specific
+ * preference tables live in the vendor protocol module (XxEasyMesh).
  * ------------------------------------------------------------------------- */
-static const uint8_t rtk_2g20[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
-static const uint8_t rtk_2g40a[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
-static const uint8_t rtk_2g40b[] = { 5, 6, 7, 8, 9, 10, 11, 12, 13 };
-static const uint8_t rtk_5g80[] = { 42, 58, 106, 122, 138, 155 };
-static const uint8_t rtk_5g160[] = { 50, 114 };
-
-static const uint8_t rtk_5g20_u1[] = { 36, 40, 44, 48 };
-static const uint8_t rtk_5g20_u2[] = { 52, 56, 60, 64 };
-static const uint8_t rtk_5g20_u3[] = { 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144 };
-static const uint8_t rtk_5g20_u4[] = { 149, 153, 157, 161, 165, 169 };
-static const uint8_t rtk_5g40_a[] = { 36, 44 };
-static const uint8_t rtk_5g40_b[] = { 40, 48 };
-static const uint8_t rtk_5g40_c[] = { 52, 60 };
-static const uint8_t rtk_5g40_d[] = { 56, 64 };
-static const uint8_t rtk_5g40_e[] = { 100, 108, 116, 124, 132, 140 };
-static const uint8_t rtk_5g40_f[] = { 104, 112, 120, 128, 136, 144 };
-static const uint8_t rtk_5g40_g[] = { 149, 157 };
-static const uint8_t rtk_5g40_h[] = { 153, 161 };
-
-struct rtk_ch_group {
-	uint8_t op;
-	const uint8_t *chs;
-	uint8_t n;
-};
-
-static const struct rtk_ch_group rtk_5g20_groups[] = {
-	{ 115, rtk_5g20_u1, 4 },
-	{ 118, rtk_5g20_u2, 4 },
-	{ 121, rtk_5g20_u3, 12 },
-	{ 125, rtk_5g20_u4, 6 },
-};
-static const struct rtk_ch_group rtk_5g40_groups[] = {
-	{ 116, rtk_5g40_a, 2 },
-	{ 117, rtk_5g40_b, 2 },
-	{ 119, rtk_5g40_c, 2 },
-	{ 120, rtk_5g40_d, 2 },
-	{ 122, rtk_5g40_e, 6 },
-	{ 123, rtk_5g40_f, 6 },
-	{ 126, rtk_5g40_g, 2 },
-	{ 127, rtk_5g40_h, 2 },
-};
-
-static bool rtk_contains(const uint8_t *chs, uint8_t n, uint8_t ch)
-{
-	uint8_t i;
-	for (i = 0U; i < n; ++i) {
-		if (chs[i] == ch)
-			return true;
-	}
-	return false;
-}
-
 static uint8_t zmesh_opclass_for_channel(uint8_t ch, uint16_t bw)
 {
 	if (ch <= 13U) {
@@ -3377,129 +3329,21 @@ static uint8_t zmesh_opclass_for_channel(uint8_t ch, uint16_t bw)
 	return 115U;
 }
 
-static uint8_t rtk_5g_center(uint8_t ch, uint16_t bw)
-{
-	if (bw >= 160U) {
-		if (ch >= 36U && ch <= 64U)
-			return 50U;
-		if (ch >= 100U && ch <= 128U)
-			return 114U;
-		return ch;
-	}
-	if (bw >= 80U) {
-		if (ch >= 36U && ch <= 48U)
-			return 42U;
-		if (ch >= 52U && ch <= 64U)
-			return 58U;
-		if (ch >= 100U && ch <= 112U)
-			return 106U;
-		if (ch >= 116U && ch <= 128U)
-			return 122U;
-		if (ch >= 132U && ch <= 144U)
-			return 138U;
-		if (ch >= 149U && ch <= 161U)
-			return 155U;
-	}
-	return ch;
-}
-
-static bool rtk_put_group(uint8_t *val, size_t cap, size_t *off, uint8_t *count,
-			  uint8_t op, const uint8_t *chs, uint8_t n, uint8_t pref)
-{
-	if (*off + 3U + n + 1U > cap || n == 0U)
-		return false;
-	val[(*off)++] = op;
-	val[(*off)++] = n;
-	memcpy(val + *off, chs, n);
-	*off += n;
-	val[(*off)++] = (uint8_t)((pref & 0x0FU) << 4);
-	(*count)++;
-	return true;
-}
-
-static bool rtk_build_pref_table(uint8_t *val, size_t cap, size_t *off,
-				 uint8_t band, uint8_t ch, uint16_t bw)
-{
-	uint8_t count = 0U;
-	size_t i;
-
-	*off = 7U; /* RadioID(6) + NumOpClass(1) */
-	if (band == 0U) {
-		if (bw == 40U) {
-			if (!rtk_put_group(val, cap, off, &count, 83U, rtk_2g40a,
-					   sizeof(rtk_2g40a), 0U) ||
-			    !rtk_put_group(val, cap, off, &count, 84U, rtk_2g40b,
-					   sizeof(rtk_2g40b), 0U))
-				return false;
-			if (rtk_contains(rtk_2g40a, sizeof(rtk_2g40a), ch))
-				(void)rtk_put_group(val, cap, off, &count, 83U, &ch, 1U, 15U);
-			if (rtk_contains(rtk_2g40b, sizeof(rtk_2g40b), ch))
-				(void)rtk_put_group(val, cap, off, &count, 84U, &ch, 1U, 15U);
-		} else {
-			if (!rtk_put_group(val, cap, off, &count, 81U, rtk_2g20,
-					   sizeof(rtk_2g20), 0U))
-				return false;
-			(void)rtk_put_group(val, cap, off, &count, 81U, &ch, 1U, 15U);
-		}
-		val[6] = count;
-		return true;
-	}
-
-	for (i = 0U; i < sizeof(rtk_5g20_groups) / sizeof(rtk_5g20_groups[0]); ++i) {
-		if (!rtk_put_group(val, cap, off, &count, rtk_5g20_groups[i].op,
-				   rtk_5g20_groups[i].chs, rtk_5g20_groups[i].n, 0U))
-			return false;
-	}
-	for (i = 0U; i < sizeof(rtk_5g20_groups) / sizeof(rtk_5g20_groups[0]); ++i) {
-		if (rtk_contains(rtk_5g20_groups[i].chs, rtk_5g20_groups[i].n, ch))
-			(void)rtk_put_group(val, cap, off, &count, rtk_5g20_groups[i].op,
-					    &ch, 1U, 15U);
-	}
-	if (bw == 40U) {
-		for (i = 0U; i < sizeof(rtk_5g40_groups) / sizeof(rtk_5g40_groups[0]); ++i) {
-			if (!rtk_put_group(val, cap, off, &count, rtk_5g40_groups[i].op,
-					   rtk_5g40_groups[i].chs, rtk_5g40_groups[i].n, 0U))
-				return false;
-		}
-		for (i = 0U; i < sizeof(rtk_5g40_groups) / sizeof(rtk_5g40_groups[0]); ++i) {
-			if (rtk_contains(rtk_5g40_groups[i].chs, rtk_5g40_groups[i].n, ch))
-				(void)rtk_put_group(val, cap, off, &count, rtk_5g40_groups[i].op,
-						    &ch, 1U, 15U);
-		}
-	} else if (bw >= 80U) {
-		uint8_t center = rtk_5g_center(ch, bw);
-		if (bw >= 160U && rtk_contains(rtk_5g160, sizeof(rtk_5g160), center)) {
-			if (!rtk_put_group(val, cap, off, &count, 129U, rtk_5g160,
-					   sizeof(rtk_5g160), 0U))
-				return false;
-			(void)rtk_put_group(val, cap, off, &count, 129U, &center, 1U, 15U);
-		} else {
-			uint8_t c80 = rtk_5g_center(ch, 80U);
-			if (!rtk_put_group(val, cap, off, &count, 128U, rtk_5g80,
-					   sizeof(rtk_5g80), 0U))
-				return false;
-			(void)rtk_put_group(val, cap, off, &count, 128U, &c80, 1U, 15U);
-		}
-	}
-	val[6] = count;
-	return true;
-}
-
 zmesh_err_t zmesh_1905_build_channel_sel_req(uint8_t *buf, size_t cap, size_t *out_len,
 					     uint16_t mid,
 					     const uint8_t src_al[6],
 					     const uint8_t dst_al[6],
 					     const uint8_t radio_id[6],
 					     uint8_t band, uint8_t channel,
-					     uint16_t bw_mhz, bool realtek_explicit,
+					     uint16_t bw_mhz,
 					     int8_t txpower_dbm)
 {
 	struct zmesh_cmdu_writer w;
-	uint8_t pref[384];
+	uint8_t pref[16];
 	uint8_t tp[7];
-	size_t off = 0U;
 	zmesh_err_t rc;
 
+	(void)band;
 	if (!buf || !src_al || !dst_al || !radio_id)
 		return ZMESH_ERR_INVAL;
 	if (channel == 0U && txpower_dbm == 0)
@@ -3508,22 +3352,13 @@ zmesh_err_t zmesh_1905_build_channel_sel_req(uint8_t *buf, size_t cap, size_t *o
 	zmesh_cmdu_init(&w, buf, cap, ZMESH_CMDU_CHANNEL_SEL_REQ, mid,
 			ZMESH_1905_FLAG_LAST_FRAG);
 	if (channel > 0U) {
-		if (realtek_explicit && (band == 0U || band == 1U)) {
-			if (!rtk_build_pref_table(pref, sizeof(pref), &off, band,
-						  channel, bw_mhz))
-				return ZMESH_ERR_NOSPC;
-			memcpy(pref, radio_id, 6U);
-		} else {
-			pref[0] = radio_id[0]; pref[1] = radio_id[1]; pref[2] = radio_id[2];
-			pref[3] = radio_id[3]; pref[4] = radio_id[4]; pref[5] = radio_id[5];
-			pref[6] = 1U;
-			pref[7] = zmesh_opclass_for_channel(channel, bw_mhz);
-			pref[8] = 1U;
-			pref[9] = channel;
-			pref[10] = 0xF0U; /* preference 15, reason 0 */
-			off = 11U;
-		}
-		rc = zmesh_cmdu_put_tlv(&w, ZMESH_TLV_CHANNEL_PREFERENCE, pref, (uint16_t)off);
+		memcpy(pref, radio_id, 6U);
+		pref[6] = 1U;
+		pref[7] = zmesh_opclass_for_channel(channel, bw_mhz);
+		pref[8] = 1U;
+		pref[9] = channel;
+		pref[10] = 0xF0U; /* preference 15, reason 0 */
+		rc = zmesh_cmdu_put_tlv(&w, ZMESH_TLV_CHANNEL_PREFERENCE, pref, 11U);
 		if (rc != ZMESH_OK)
 			return rc;
 	}

@@ -116,45 +116,6 @@ static zmesh_err_t easymesh_lower_roam(const struct zmesh_node_ir *target,
 					     g_em_mid++, req);
 }
 
-/* Case-insensitive substring search for vendor/model matching (no _GNU_SOURCE). */
-static int em_ci_contains(const char *hay, const char *needle)
-{
-	size_t nlen;
-
-	if (!hay || !needle || !needle[0])
-		return 0;
-	nlen = strlen(needle);
-	while (*hay) {
-		if (strncasecmp(hay, needle, nlen) == 0)
-			return 1;
-		hay++;
-	}
-	return 0;
-}
-
-static int em_is_realtek(const struct zmesh_node_ir *t)
-{
-	if (!t)
-		return 0;
-	if (strcmp(t->profile_id, "realtek_tyfca1") == 0)
-		return 1;
-	return em_ci_contains(t->model, "RTL8198D") ||
-	       em_ci_contains(t->model, "RTL9617C") ||
-	       em_ci_contains(t->model, "TYFCA1") ||
-	       em_ci_contains(t->vendor, "Realtek");
-}
-
-static int em_is_h3c(const struct zmesh_node_ir *t)
-{
-	if (!t)
-		return 0;
-	if (strcmp(t->profile_id, "h3c_hl202du") == 0)
-		return 1;
-	if (t->al_mac[0] == 0x44U && t->al_mac[1] == 0x76U && t->al_mac[2] == 0x09U)
-		return 1;
-	return em_ci_contains(t->vendor, "H3C");
-}
-
 static uint16_t em_bw_from_htmode(const char *htmode)
 {
 	if (!htmode || !htmode[0] || strcasecmp(htmode, "auto") == 0)
@@ -185,9 +146,6 @@ static int em_pick_radio(const struct zmesh_node_ir *target, uint8_t band,
 
 		if (!r->present)
 			continue;
-		/* Some stock EasyMesh 0x83/0x85 reports leave both radios tagged
-		 * 5G (e.g. Realtek TYFCA1); when a live channel is known it is
-		 * more reliable than the parsed band field. */
 		if (r->channel > 0U)
 			band_ok = (band == 0U) ? (r->channel <= 14U) : (r->channel > 14U);
 		else
@@ -214,7 +172,7 @@ static int8_t em_power_from_action(const struct zmesh_action_ir *act)
 	if (act->txpower_dbm > 0)
 		return act->txpower_dbm;
 	if (act->txpower_dbm < 0)
-		return -1; /* 0x8D driver default = 127 */
+		return -1;
 	if (strcasecmp(act->power_level, "high") == 0)
 		return 30;
 	if (strcasecmp(act->power_level, "middle") == 0)
@@ -230,14 +188,8 @@ static int8_t em_power_from_action(const struct zmesh_action_ir *act)
 	return 0;
 }
 
-/*
- * Standard EasyMesh radio actions for original-firmware agents:
- *   - RADIO_CFG -> 0x8006 with TLV 0x8B (Realtek/TYFCA1 gets the full
- *     explicit preference table; H3C/MTK gets a single target preference)
- *   - TXPOWER   -> 0x8006 with TLV 0x8D Transmit Power Limit
- * H3C 2.4G channel change is rejected here because the H3C driver returns
- * EOPNOTSUPP for ra0 channel changes even when 0x8006 is accepted.
- */
+/* Generic EasyMesh radio actions for standard agents. Vendor-specific
+ * behavior (H3C/Realtek) lives in proto_xxeasymesh.c. */
 static zmesh_err_t easymesh_exec_action(const struct zmesh_mod_host_api *host,
 					struct zmesh_node_ir *target,
 					const struct zmesh_action_ir *act)
@@ -246,8 +198,7 @@ static zmesh_err_t easymesh_exec_action(const struct zmesh_mod_host_api *host,
 	uint8_t channel = 0U;
 	uint16_t bw = 0U;
 	int8_t tp = 0;
-	int realtek, h3c;
-	uint8_t buf[512];
+	uint8_t buf[256];
 	size_t len = 0U;
 	uint16_t mid;
 	zmesh_err_t rc;
@@ -263,25 +214,12 @@ static zmesh_err_t easymesh_exec_action(const struct zmesh_mod_host_api *host,
 	if (em_pick_radio(target, act->band, ruid, &bw) != 0)
 		return ZMESH_ERR_NOENT;
 
-	realtek = em_is_realtek(target);
-	h3c = em_is_h3c(target);
-
 	if (act->kind == ZMESH_ACT_RADIO_CFG) {
 		channel = act->channel;
-		/* htmode only / auto channel: no 0x8B to send; keep it a no-op
-		 * instead of failing the whole save_node_override request. */
 		if (channel == 0U)
 			return ZMESH_OK;
-		if (h3c && act->band == 0U) {
-			/* H3C ra0 rejects channel changes in its vendor driver even
-			 * when 0x8006 is accepted. Keep the save path non-fatal and
-			 * leave the live 2.4G channel untouched. */
-			fprintf(stderr,
-				"proto_easymesh: H3C 2.4G channel change is vendor-unsupported; ignored\n");
-			return ZMESH_OK;
-		}
 		bw = em_bw_from_htmode(act->htmode);
-		if (bw == 0U && target->radio_count > 0U) {
+		if (bw == 0U) {
 			uint8_t i;
 			for (i = 0U; i < target->radio_count && i < ZMESH_MAX_RADIOS; ++i) {
 				if (target->radios[i].present &&
@@ -303,22 +241,11 @@ static zmesh_err_t easymesh_exec_action(const struct zmesh_mod_host_api *host,
 	mid = host->next_mid ? host->next_mid(host->host_ctx) : g_em_mid++;
 	rc = zmesh_1905_build_channel_sel_req(buf, sizeof(buf), &len, mid,
 					      host->local_al_mac, target->al_mac, ruid,
-					      act->band, channel, bw,
-					      realtek != 0, tp);
+					      act->band, channel, bw, tp);
 	if (rc != ZMESH_OK)
 		return rc;
-	rc = (zmesh_err_t)host->send_l2(host->host_ctx, target->al_mac,
-					ZMESH_ETH_P_1905, buf, len);
-	if (rc == ZMESH_OK) {
-		fprintf(stderr,
-			"proto_easymesh: 0x8006 tx to %02x:%02x:%02x:%02x:%02x:%02x "
-			"band=%u ch=%u bw=%u realtek=%d tp=%d\n",
-			target->al_mac[0], target->al_mac[1], target->al_mac[2],
-			target->al_mac[3], target->al_mac[4], target->al_mac[5],
-			(unsigned)act->band, (unsigned)channel, (unsigned)bw,
-			realtek, (int)tp);
-	}
-	return rc;
+	return (zmesh_err_t)host->send_l2(host->host_ctx, target->al_mac,
+					  ZMESH_ETH_P_1905, buf, len);
 }
 
 static const struct zmesh_proto_ops g_easymesh_ops = {

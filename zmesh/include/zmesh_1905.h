@@ -231,6 +231,23 @@ struct zmesh_btm_report_ev {
  * Caller-owned WSC M1-M2 session state (keeps function stack frames < 700 B
  * to satisfy -Wframe-larger-than=1536 on embedded musl targets).
  */
+/* Vendor WSC M2 overrides filled by a protocol module's prepare_m2 hook.
+ * Empty/zero fields keep the generic ZWRT defaults. */
+struct zmesh_wsc_m2_override {
+	bool     active;
+	char     manufacturer[32];
+	uint16_t auth_flags;
+	uint16_t encr_flags;
+	uint16_t config_methods;
+	uint16_t assoc_state;
+	uint16_t dev_pass_id;
+	char     model_name[24];
+	char     model_number[24];
+	char     serial_number[40];
+	char     device_name[32];
+	bool     outer_map_ext; /* emit WFA Multi-AP ext (id=6) in outer WSC attr */
+};
+
 struct zmesh_wsc_session {
 	uint8_t dh_priv[ZMESH_MODP1536_LEN];
 	uint8_t dh_pub[ZMESH_MODP1536_LEN];
@@ -251,9 +268,7 @@ struct zmesh_wsc_session {
 	char    peer_model[48];
 	char    peer_serial[32];
 	bool    active;
-	/* Vendor M2 quirks, set by zmeshd before building M2. */
-	bool    m2_mtk_turnkey;      /* H3C HL202-DU / MTK Turnkey M2 attribute layout */
-	bool    m2_outer_map_ext;    /* Realtek: outer WSC VendorExt id=6 (Multi-AP ext) */
+	struct zmesh_wsc_m2_override m2_ov;
 };
 
 /* Core CMDU encode/decode */
@@ -452,18 +467,17 @@ zmesh_err_t zmesh_1905_build_ctrl_topo_resp_tlvs(uint8_t *tlv_buf, size_t tlv_ca
 						 const uint8_t peer_al[6],
 						 const struct zmesh_ext_caps_msg *opt_ext);
 
-/* EasyMesh channel selection (0x8006/0x8007, TLV 0x8B/0x8D/0x8E).
- * realtek_explicit selects the full Realtek RTL8198D/TYFCA1 preference table
- * (all non-target channels pref 0, target pref 15); otherwise a single-entry
- * 0x8B preference is emitted. txpower_dbm: 0 = omit, >0 = dBm limit,
- * -1 = driver default (127). */
+/* Generic EasyMesh channel selection (0x8006/0x8007, TLV 0x8B/0x8D/0x8E):
+ * emits one target channel preference (pref 15) and optional TxPower Limit.
+ * Vendor-specific preference tables live in the vendor protocol module.
+ * txpower_dbm: 0 = omit, >0 = dBm limit, -1 = driver default (127). */
 zmesh_err_t zmesh_1905_build_channel_sel_req(uint8_t *buf, size_t cap, size_t *out_len,
 					     uint16_t mid,
 					     const uint8_t src_al[6],
 					     const uint8_t dst_al[6],
 					     const uint8_t radio_id[6],
 					     uint8_t band, uint8_t channel,
-					     uint16_t bw_mhz, bool realtek_explicit,
+					     uint16_t bw_mhz,
 					     int8_t txpower_dbm);
 int zmesh_1905_parse_channel_sel_resp(const struct zmesh_tlv_index *tlvs,
 				      uint8_t *radio_id_out, uint8_t *code_out);
