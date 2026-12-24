@@ -1701,7 +1701,8 @@ zmesh_err_t zmesh_1905_build_autocfg_search(uint8_t *buf, size_t cap, size_t *ou
 }
 
 zmesh_err_t zmesh_1905_build_autocfg_resp(uint8_t *buf, size_t cap, size_t *out_len,
-					  uint16_t mid, uint8_t band,
+					  uint16_t mid, const uint8_t al_mac[6],
+					  uint8_t band,
 					  const struct zmesh_ext_caps_msg *opt_ext)
 {
 	struct zmesh_cmdu_writer w;
@@ -1709,8 +1710,12 @@ zmesh_err_t zmesh_1905_build_autocfg_resp(uint8_t *buf, size_t cap, size_t *out_
 	uint8_t svc[2] = { 1U, ZMESH_MAP_SVC_CONTROLLER };
 	uint8_t prof = ZMESH_MAP_PROFILE_R2;
 
+	if (!al_mac)
+		return ZMESH_ERR_INVAL;
 	zmesh_cmdu_init(&w, buf, cap, ZMESH_CMDU_AP_AUTOCFG_RESP, mid,
 			ZMESH_1905_FLAG_LAST_FRAG);
+	/* H3C/MTK orphan unlock requires TLV 0x01 (AL MAC) in 0x0008. */
+	(void)zmesh_cmdu_put_tlv(&w, ZMESH_TLV_AL_MAC, al_mac, 6U);
 	(void)zmesh_cmdu_put_tlv(&w, ZMESH_TLV_SUPPORTED_ROLE, &role, 1U);
 	(void)zmesh_cmdu_put_tlv(&w, ZMESH_TLV_SUPPORTED_FREQ_BAND, &band, 1U);
 	(void)zmesh_cmdu_put_tlv(&w, ZMESH_TLV_SUPPORTED_SERVICE, svc, 2U);
@@ -2058,14 +2063,41 @@ static zmesh_err_t wsc_build_m2_attrs(struct zmesh_wsc_session *sess,
 	size_t plain_off = 0U, enc_len = 0U, m2_off = 0U;
 	size_t slen, plen;
 	uint16_t auth_type, encr_type, auth_flags_m2;
+	uint16_t encr_flags = 0x0009U, config_methods = 0x0108U;
+	uint16_t assoc_state = 0x0000U, dev_pass_id = 0x0000U;
+	const char *mfr = manufacturer;
+	const char *model_name = "ZWRT", *model_number = "1.0";
+	const char *serial_number = "ZWRT0001", *device_name = "ZWRT-Controller";
+	const uint8_t *outer_ext = wfa_ver2_ext;
+	size_t outer_ext_len = sizeof(wfa_ver2_ext);
 	bool peer_has_sae;
 	size_t mlen;
 
 	if (!sess || !sess->active || !ruid || !intent || !m2 || !m2_len)
 		return ZMESH_ERR_INVAL;
-	if (!manufacturer || manufacturer[0] == '\0')
-		manufacturer = "ZWRT";
-	mlen = strnlen(manufacturer, 64U);	/* WSC Manufacturer: at most 64 bytes */
+	/* H3C HL202-DU / MTK Turnkey M2 quirk: match MTK's WSC M2 attribute set
+	 * (verified against XxEasyMesh H3C captures). Keep this isolated so
+	 * generic/other EasyMesh agents keep the ZWRT defaults. */
+	if (sess->m2_mtk_turnkey) {
+		mfr = "mediatek";
+		model_name = "MTK 0000";
+		model_number = "v2.0.2";
+		serial_number = "22233333-768367373646";
+		device_name = "ENROLEE";
+		encr_flags = 0x000FU;
+		config_methods = 0x0680U;
+		assoc_state = 0x0001U;
+		dev_pass_id = 0x0004U;
+	}
+	/* Realtek RTL8198D/TYFCA1 reads Multi-AP Extension (id=6) from the
+	 * outer WSC VendorExt attribute, not only from encrypted credentials. */
+	if (sess->m2_outer_map_ext) {
+		outer_ext = wfa_map_ext;
+		outer_ext_len = sizeof(wfa_map_ext);
+	}
+	if (!mfr || mfr[0] == '\0')
+		mfr = "ZWRT";
+	mlen = strnlen(mfr, 64U);	/* WSC Manufacturer: at most 64 bytes */
 
 	/* Generate Registrar DH keypair + nonce, derive AuthKey & KeyWrapKey */
 	zmesh_rng_bytes(sess->dh_priv, sizeof(sess->dh_priv));
@@ -2131,6 +2163,8 @@ static zmesh_err_t wsc_build_m2_attrs(struct zmesh_wsc_session *sess,
 			encr_type = 0x0008U;
 		}
 		auth_flags_m2 = peer_has_sae ? 0x0063U : 0x0023U;
+		if (sess->m2_mtk_turnkey)
+			auth_flags_m2 = 0x0063U;
 
 		/* WFA Multi-AP §17.2.2 Table 31: flat ConfigData inside Encrypted Settings + KWA */
 		if (!wsc_put_attr(plain, 240U, &plain_off, WSC_ATTR_SSID, eff_ssid, (uint16_t)slen) ||
@@ -2162,21 +2196,21 @@ static zmesh_err_t wsc_build_m2_attrs(struct zmesh_wsc_session *sess,
 	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_UUID_R, uuid_r, 16U) ||
 	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_PUBLIC_KEY, sess->dh_pub, ZMESH_MODP1536_LEN) ||
 	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_AUTH_TYPE_FLAGS, auth_flags_m2) ||
-	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_ENCR_TYPE_FLAGS, 0x0009U) ||
+	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_ENCR_TYPE_FLAGS, encr_flags) ||
 	    !wsc_put_u8(m2, m2_cap, &m2_off, WSC_ATTR_CONN_TYPE_FLAGS, 0x01U) ||
-	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_CONFIG_METHODS, 0x0108U) ||
-	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_MANUFACTURER, manufacturer, (uint16_t)mlen) ||
-	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_MODEL_NAME, "ZWRT", 4U) ||
-	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_MODEL_NUMBER, "1.0", 3U) ||
-	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_SERIAL_NUMBER, "ZWRT0001", 8U) ||
+	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_CONFIG_METHODS, config_methods) ||
+	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_MANUFACTURER, mfr, (uint16_t)mlen) ||
+	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_MODEL_NAME, model_name, (uint16_t)strlen(model_name)) ||
+	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_MODEL_NUMBER, model_number, (uint16_t)strlen(model_number)) ||
+	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_SERIAL_NUMBER, serial_number, (uint16_t)strlen(serial_number)) ||
 	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_PRIM_DEV_TYPE, prim_dev, sizeof(prim_dev)) ||
-	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_DEVICE_NAME, "ZWRT-Controller", 15U) ||
+	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_DEVICE_NAME, device_name, (uint16_t)strlen(device_name)) ||
 	    !wsc_put_u8(m2, m2_cap, &m2_off, WSC_ATTR_RF_BANDS, rf_bands) ||
-	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_ASSOC_STATE, 0x0000U) ||
+	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_ASSOC_STATE, assoc_state) ||
 	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_CONFIG_ERROR, 0x0000U) ||
-	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_DEV_PASS_ID, 0x0000U) ||
+	    !wsc_put_u16(m2, m2_cap, &m2_off, WSC_ATTR_DEV_PASS_ID, dev_pass_id) ||
 	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_OS_VERSION, os_ver, sizeof(os_ver)) ||
-	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_VENDOR_EXT, wfa_ver2_ext, sizeof(wfa_ver2_ext)) ||
+	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_VENDOR_EXT, outer_ext, (uint16_t)outer_ext_len) ||
 	    !wsc_put_attr(m2, m2_cap, &m2_off, WSC_ATTR_ENCR_SETTINGS,
 			  enc, (uint16_t)(16U + enc_len)))
 		return ZMESH_ERR_NOSPC;
@@ -2701,6 +2735,19 @@ zmesh_err_t zmesh_1905_build_topo_notif_assoc(uint8_t *buf, size_t cap, size_t *
 	return zmesh_cmdu_finish(&w, out_len);
 }
 
+zmesh_err_t zmesh_1905_build_topo_notification(uint8_t *buf, size_t cap, size_t *out_len,
+					       uint16_t mid, const uint8_t al_mac[6])
+{
+	struct zmesh_cmdu_writer w;
+
+	if (!buf || !al_mac)
+		return ZMESH_ERR_INVAL;
+	zmesh_cmdu_init(&w, buf, cap, ZMESH_CMDU_TOPO_NOTIFICATION, mid,
+			(uint8_t)(ZMESH_1905_FLAG_LAST_FRAG | ZMESH_1905_FLAG_RELAY));
+	(void)zmesh_cmdu_put_tlv(&w, ZMESH_TLV_AL_MAC, al_mac, 6U);
+	return zmesh_cmdu_finish(&w, out_len);
+}
+
 zmesh_err_t zmesh_1905_parse_client_assoc_event(const struct zmesh_tlv_index *tlvs,
 						const uint8_t fallback_al[6],
 						struct zmesh_client_assoc_ev *out)
@@ -2997,6 +3044,9 @@ zmesh_err_t zmesh_1905_build_ctrl_topo_resp_tlvs(uint8_t *tlv_buf, size_t tlv_ca
 						 size_t local_radio_count,
 						 const struct zmesh_client_ir *local_clients,
 						 size_t local_client_count,
+						 const struct zmesh_node_ir *known_nodes,
+						 size_t known_node_count,
+						 const uint8_t peer_al[6],
 						 const struct zmesh_ext_caps_msg *opt_ext)
 {
 	uint8_t tmp[160];
@@ -3046,6 +3096,72 @@ zmesh_err_t zmesh_1905_build_ctrl_topo_resp_tlvs(uint8_t *tlv_buf, size_t tlv_ca
 	}
 	if (!raw_tlv_put(tlv_buf, tlv_cap, &off, ZMESH_TLV_DEVICE_INFO, tmp, tpos))
 		return ZMESH_ERR_NOSPC;
+
+	/*
+	 * 1b. TLV 0x04 Device Bridging Capability + TLV 0x07 1905 Neighbor Device.
+	 * MTK Turnkey / H3C mapd needs both in the controller's 0x0003 to register
+	 * the Controller AL ID and compute Distance=1 instead of 255. One bridging
+	 * tuple contains the AL MAC plus our verified local BSSIDs; one 0x07 group
+	 * advertises every known peer AL MAC behind the local AL MAC.
+	 */
+	tpos = 0U;
+	tmp[tpos++] = 1U; /* 1 bridging tuple */
+	{
+		uint8_t nmacs = 1U;
+		for (i = 0U; local_radios && i < local_radio_count && i < ZMESH_MAX_RADIOS; ++i) {
+			const struct zmesh_radio_ir *r = &local_radios[i];
+			if (r->present && !r->disabled && r->bssid_verified &&
+			    zmesh_is_verified_unicast_bssid(r->bssid))
+				nmacs++;
+		}
+		tmp[tpos++] = nmacs;
+		memcpy(tmp + tpos, al_mac, 6U); tpos += 6U;
+		for (i = 0U; local_radios && i < local_radio_count && i < ZMESH_MAX_RADIOS; ++i) {
+			const struct zmesh_radio_ir *r = &local_radios[i];
+			if (!r->present || r->disabled || !r->bssid_verified ||
+			    !zmesh_is_verified_unicast_bssid(r->bssid))
+				continue;
+			if (tpos + 6U > sizeof(tmp))
+				break;
+			memcpy(tmp + tpos, r->bssid, 6U); tpos += 6U;
+		}
+	}
+	if (!raw_tlv_put(tlv_buf, tlv_cap, &off, ZMESH_TLV_DEVICE_BRIDGING_CAP, tmp, tpos))
+		return ZMESH_ERR_NOSPC;
+
+	{
+		size_t p;
+		bool have_peer = false;
+
+		tpos = 0U;
+		memcpy(tmp + tpos, al_mac, 6U); tpos += 6U;
+		for (i = 0U; known_nodes && i < known_node_count && i < ZMESH_MAX_NODES; ++i) {
+			const struct zmesh_node_ir *kn = &known_nodes[i];
+			if (!kn->online || zmesh_mac_is_zero(kn->al_mac) ||
+			    memcmp(kn->al_mac, al_mac, 6U) == 0)
+				continue;
+			if (tpos + 7U > sizeof(tmp))
+				break;
+			memcpy(tmp + tpos, kn->al_mac, 6U); tpos += 6U;
+			tmp[tpos++] = 0x00U; /* Legacy Bridge Seen = 0 */
+		}
+		if (peer_al && !zmesh_mac_is_zero(peer_al) &&
+		    memcmp(peer_al, al_mac, 6U) != 0) {
+			for (p = 6U; p + 7U <= tpos; p += 7U) {
+				if (memcmp(tmp + p, peer_al, 6U) == 0) {
+					have_peer = true;
+					break;
+				}
+			}
+			if (!have_peer && tpos + 7U <= sizeof(tmp)) {
+				memcpy(tmp + tpos, peer_al, 6U); tpos += 6U;
+				tmp[tpos++] = 0x00U;
+			}
+		}
+		if (tpos > 6U &&
+		    !raw_tlv_put(tlv_buf, tlv_cap, &off, ZMESH_TLV_1905_NEIGHBOR, tmp, tpos))
+			return ZMESH_ERR_NOSPC;
+	}
 
 	/* 2. TLV 0x83 AP Operational BSS (teaches EasyMesh / ZTE OEM / TP-Link our local BSSIDs!) */
 	if (valid_rads > 0U) {
@@ -3151,6 +3267,273 @@ zmesh_err_t zmesh_1905_build_ctrl_topo_resp_tlvs(uint8_t *tlv_buf, size_t tlv_ca
 	if (tlv_len_out)
 		*tlv_len_out = off;
 	return ZMESH_OK;
+}
+
+/* -------------------------------------------------------------------------
+ * EasyMesh Channel Selection (0x8006/0x8007) and Realtek/TYFCA1 preference
+ * tables. This is controller-side standard Multi-AP signaling; H3C/Realtek
+ * vendor quirks are limited to the explicit 0x8B preference list that
+ * Realtek's best-channel picker requires.
+ * ------------------------------------------------------------------------- */
+static const uint8_t rtk_2g20[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 };
+static const uint8_t rtk_2g40a[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+static const uint8_t rtk_2g40b[] = { 5, 6, 7, 8, 9, 10, 11, 12, 13 };
+static const uint8_t rtk_5g80[] = { 42, 58, 106, 122, 138, 155 };
+static const uint8_t rtk_5g160[] = { 50, 114 };
+
+static const uint8_t rtk_5g20_u1[] = { 36, 40, 44, 48 };
+static const uint8_t rtk_5g20_u2[] = { 52, 56, 60, 64 };
+static const uint8_t rtk_5g20_u3[] = { 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144 };
+static const uint8_t rtk_5g20_u4[] = { 149, 153, 157, 161, 165, 169 };
+static const uint8_t rtk_5g40_a[] = { 36, 44 };
+static const uint8_t rtk_5g40_b[] = { 40, 48 };
+static const uint8_t rtk_5g40_c[] = { 52, 60 };
+static const uint8_t rtk_5g40_d[] = { 56, 64 };
+static const uint8_t rtk_5g40_e[] = { 100, 108, 116, 124, 132, 140 };
+static const uint8_t rtk_5g40_f[] = { 104, 112, 120, 128, 136, 144 };
+static const uint8_t rtk_5g40_g[] = { 149, 157 };
+static const uint8_t rtk_5g40_h[] = { 153, 161 };
+
+struct rtk_ch_group {
+	uint8_t op;
+	const uint8_t *chs;
+	uint8_t n;
+};
+
+static const struct rtk_ch_group rtk_5g20_groups[] = {
+	{ 115, rtk_5g20_u1, 4 },
+	{ 118, rtk_5g20_u2, 4 },
+	{ 121, rtk_5g20_u3, 12 },
+	{ 125, rtk_5g20_u4, 6 },
+};
+static const struct rtk_ch_group rtk_5g40_groups[] = {
+	{ 116, rtk_5g40_a, 2 },
+	{ 117, rtk_5g40_b, 2 },
+	{ 119, rtk_5g40_c, 2 },
+	{ 120, rtk_5g40_d, 2 },
+	{ 122, rtk_5g40_e, 6 },
+	{ 123, rtk_5g40_f, 6 },
+	{ 126, rtk_5g40_g, 2 },
+	{ 127, rtk_5g40_h, 2 },
+};
+
+static bool rtk_contains(const uint8_t *chs, uint8_t n, uint8_t ch)
+{
+	uint8_t i;
+	for (i = 0U; i < n; ++i) {
+		if (chs[i] == ch)
+			return true;
+	}
+	return false;
+}
+
+static uint8_t zmesh_opclass_for_channel(uint8_t ch, uint16_t bw)
+{
+	if (ch <= 13U) {
+		if (bw == 40U)
+			return (ch <= 7U) ? 83U : 84U;
+		return 81U;
+	}
+	if (ch == 14U)
+		return 82U;
+	if (bw >= 160U)
+		return 129U;
+	if (bw >= 80U)
+		return 128U;
+	if (bw == 40U) {
+		if (ch >= 149U)
+			return 126U;
+		if (ch >= 52U && ch <= 64U)
+			return 119U;
+		return 116U;
+	}
+	if (ch >= 149U)
+		return 125U;
+	if (ch >= 100U && ch <= 144U)
+		return 121U;
+	if (ch >= 52U && ch <= 64U)
+		return 118U;
+	return 115U;
+}
+
+static uint8_t rtk_5g_center(uint8_t ch, uint16_t bw)
+{
+	if (bw >= 160U) {
+		if (ch >= 36U && ch <= 64U)
+			return 50U;
+		if (ch >= 100U && ch <= 128U)
+			return 114U;
+		return ch;
+	}
+	if (bw >= 80U) {
+		if (ch >= 36U && ch <= 48U)
+			return 42U;
+		if (ch >= 52U && ch <= 64U)
+			return 58U;
+		if (ch >= 100U && ch <= 112U)
+			return 106U;
+		if (ch >= 116U && ch <= 128U)
+			return 122U;
+		if (ch >= 132U && ch <= 144U)
+			return 138U;
+		if (ch >= 149U && ch <= 161U)
+			return 155U;
+	}
+	return ch;
+}
+
+static bool rtk_put_group(uint8_t *val, size_t cap, size_t *off, uint8_t *count,
+			  uint8_t op, const uint8_t *chs, uint8_t n, uint8_t pref)
+{
+	if (*off + 3U + n + 1U > cap || n == 0U)
+		return false;
+	val[(*off)++] = op;
+	val[(*off)++] = n;
+	memcpy(val + *off, chs, n);
+	*off += n;
+	val[(*off)++] = (uint8_t)((pref & 0x0FU) << 4);
+	(*count)++;
+	return true;
+}
+
+static bool rtk_build_pref_table(uint8_t *val, size_t cap, size_t *off,
+				 uint8_t band, uint8_t ch, uint16_t bw)
+{
+	uint8_t count = 0U;
+	size_t i;
+
+	*off = 7U; /* RadioID(6) + NumOpClass(1) */
+	if (band == 0U) {
+		if (bw == 40U) {
+			if (!rtk_put_group(val, cap, off, &count, 83U, rtk_2g40a,
+					   sizeof(rtk_2g40a), 0U) ||
+			    !rtk_put_group(val, cap, off, &count, 84U, rtk_2g40b,
+					   sizeof(rtk_2g40b), 0U))
+				return false;
+			if (rtk_contains(rtk_2g40a, sizeof(rtk_2g40a), ch))
+				(void)rtk_put_group(val, cap, off, &count, 83U, &ch, 1U, 15U);
+			if (rtk_contains(rtk_2g40b, sizeof(rtk_2g40b), ch))
+				(void)rtk_put_group(val, cap, off, &count, 84U, &ch, 1U, 15U);
+		} else {
+			if (!rtk_put_group(val, cap, off, &count, 81U, rtk_2g20,
+					   sizeof(rtk_2g20), 0U))
+				return false;
+			(void)rtk_put_group(val, cap, off, &count, 81U, &ch, 1U, 15U);
+		}
+		val[6] = count;
+		return true;
+	}
+
+	for (i = 0U; i < sizeof(rtk_5g20_groups) / sizeof(rtk_5g20_groups[0]); ++i) {
+		if (!rtk_put_group(val, cap, off, &count, rtk_5g20_groups[i].op,
+				   rtk_5g20_groups[i].chs, rtk_5g20_groups[i].n, 0U))
+			return false;
+	}
+	for (i = 0U; i < sizeof(rtk_5g20_groups) / sizeof(rtk_5g20_groups[0]); ++i) {
+		if (rtk_contains(rtk_5g20_groups[i].chs, rtk_5g20_groups[i].n, ch))
+			(void)rtk_put_group(val, cap, off, &count, rtk_5g20_groups[i].op,
+					    &ch, 1U, 15U);
+	}
+	if (bw == 40U) {
+		for (i = 0U; i < sizeof(rtk_5g40_groups) / sizeof(rtk_5g40_groups[0]); ++i) {
+			if (!rtk_put_group(val, cap, off, &count, rtk_5g40_groups[i].op,
+					   rtk_5g40_groups[i].chs, rtk_5g40_groups[i].n, 0U))
+				return false;
+		}
+		for (i = 0U; i < sizeof(rtk_5g40_groups) / sizeof(rtk_5g40_groups[0]); ++i) {
+			if (rtk_contains(rtk_5g40_groups[i].chs, rtk_5g40_groups[i].n, ch))
+				(void)rtk_put_group(val, cap, off, &count, rtk_5g40_groups[i].op,
+						    &ch, 1U, 15U);
+		}
+	} else if (bw >= 80U) {
+		uint8_t center = rtk_5g_center(ch, bw);
+		if (bw >= 160U && rtk_contains(rtk_5g160, sizeof(rtk_5g160), center)) {
+			if (!rtk_put_group(val, cap, off, &count, 129U, rtk_5g160,
+					   sizeof(rtk_5g160), 0U))
+				return false;
+			(void)rtk_put_group(val, cap, off, &count, 129U, &center, 1U, 15U);
+		} else {
+			uint8_t c80 = rtk_5g_center(ch, 80U);
+			if (!rtk_put_group(val, cap, off, &count, 128U, rtk_5g80,
+					   sizeof(rtk_5g80), 0U))
+				return false;
+			(void)rtk_put_group(val, cap, off, &count, 128U, &c80, 1U, 15U);
+		}
+	}
+	val[6] = count;
+	return true;
+}
+
+zmesh_err_t zmesh_1905_build_channel_sel_req(uint8_t *buf, size_t cap, size_t *out_len,
+					     uint16_t mid,
+					     const uint8_t src_al[6],
+					     const uint8_t dst_al[6],
+					     const uint8_t radio_id[6],
+					     uint8_t band, uint8_t channel,
+					     uint16_t bw_mhz, bool realtek_explicit,
+					     int8_t txpower_dbm)
+{
+	struct zmesh_cmdu_writer w;
+	uint8_t pref[384];
+	uint8_t tp[7];
+	size_t off = 0U;
+	zmesh_err_t rc;
+
+	if (!buf || !src_al || !dst_al || !radio_id)
+		return ZMESH_ERR_INVAL;
+	if (channel == 0U && txpower_dbm == 0)
+		return ZMESH_ERR_INVAL;
+
+	zmesh_cmdu_init(&w, buf, cap, ZMESH_CMDU_CHANNEL_SEL_REQ, mid,
+			ZMESH_1905_FLAG_LAST_FRAG);
+	if (channel > 0U) {
+		if (realtek_explicit && (band == 0U || band == 1U)) {
+			if (!rtk_build_pref_table(pref, sizeof(pref), &off, band,
+						  channel, bw_mhz))
+				return ZMESH_ERR_NOSPC;
+			memcpy(pref, radio_id, 6U);
+		} else {
+			pref[0] = radio_id[0]; pref[1] = radio_id[1]; pref[2] = radio_id[2];
+			pref[3] = radio_id[3]; pref[4] = radio_id[4]; pref[5] = radio_id[5];
+			pref[6] = 1U;
+			pref[7] = zmesh_opclass_for_channel(channel, bw_mhz);
+			pref[8] = 1U;
+			pref[9] = channel;
+			pref[10] = 0xF0U; /* preference 15, reason 0 */
+			off = 11U;
+		}
+		rc = zmesh_cmdu_put_tlv(&w, ZMESH_TLV_CHANNEL_PREFERENCE, pref, (uint16_t)off);
+		if (rc != ZMESH_OK)
+			return rc;
+	}
+	if (txpower_dbm != 0) {
+		memcpy(tp, radio_id, 6U);
+		tp[6] = (uint8_t)txpower_dbm;
+		rc = zmesh_cmdu_put_tlv(&w, ZMESH_TLV_TRANSMIT_POWER_LIMIT, tp, sizeof(tp));
+		if (rc != ZMESH_OK)
+			return rc;
+	}
+	return zmesh_cmdu_finish(&w, out_len);
+}
+
+int zmesh_1905_parse_channel_sel_resp(const struct zmesh_tlv_index *tlvs,
+				      uint8_t *radio_id_out, uint8_t *code_out)
+{
+	uint16_t i;
+
+	if (!tlvs)
+		return 0;
+	for (i = 0U; i < tlvs->count; ++i) {
+		const struct zmesh_tlv_span *t = &tlvs->items[i];
+		if (t->type != ZMESH_TLV_CHANNEL_SEL_RESP || t->len < 7U)
+			continue;
+		if (radio_id_out)
+			memcpy(radio_id_out, t->val, 6U);
+		if (code_out)
+			*code_out = t->val[6];
+		return 1;
+	}
+	return 0;
 }
 
 int8_t zmesh_sanitize_rssi_dbm(int raw_dbm, int offset_db)

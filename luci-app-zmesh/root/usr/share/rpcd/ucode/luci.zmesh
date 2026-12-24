@@ -1947,6 +1947,16 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 
 		const norm_proto = normalize_proto(r.proto_id || r.proto || ov.proto);
 		const r_radios = normalize_remote_radios(r.radios, norm_proto, ov, is_online_node);
+		const is_h3c_node = (lc('' + (r.profile_id || '')) == 'h3c_hl202du' ||
+			match(lc('' + (r.vendor || '')), /h3c/) || match(uc('' + (r.model || '')), /HL202/));
+		if (is_h3c_node) {
+			for (let rr in r_radios) {
+				if (type(rr) == 'object' && rr.band == '2g') {
+					rr.channel_unsupported = true;
+					rr.channel_note = 'H3C 原厂驱动不支持修改 2.4G 信道，仅支持 5G 信道同步';
+				}
+			}
+		}
 		const r_ports = (type(r.ports) == 'array') ? r.ports : [];
 		const raw_caps = (type(r.capabilities) == 'object') ? r.capabilities : {};
 		const is_tp_node = (norm_proto == 'tplink-easymesh' || lc('' + (r.vendor || '')) == 'tp-link');

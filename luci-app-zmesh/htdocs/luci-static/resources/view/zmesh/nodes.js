@@ -183,7 +183,8 @@ return view.extend({
 				chOpts.push(E('option', { 'value': cs, 'selected': String(curChOv) === cs ? 'selected' : null },
 					[ cs === 'auto' ? _('Auto Optimal (Auto)') : ((_('Channel') + ' ') + cs) ]));
 			});
-			var chSel = E('select', { 'class': 'zmesh-select' }, chOpts);
+			var chSel = E('select', { 'class': 'zmesh-select', 'disabled': r.channel_unsupported ? 'disabled' : null }, chOpts);
+			var chNote = r.channel_unsupported ? E('div', { 'class': 'zmesh-sub', 'style': 'color:var(--zmesh-warn,#b26a00);margin-top:2px;' }, r.channel_note || _('This band channel cannot be changed by the vendor firmware')) : '';
 
 			var curHtOv = curOv[k + '_htmode'] || '';
 			var htOpts = [
@@ -213,7 +214,8 @@ return view.extend({
 				E('strong', {}, [ bandLabel + (' ' + _('Band')) ]),
 				!is1905 ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Disable Radio Band')), disChk ]) : '',
 				E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel')), chSel ]),
-				(!is1905 || isTp) ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel Width')), htSel ]) : '',
+				chNote,
+				(!is1905 || isTp || node.proto === 'zte-1905') ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel Width')), htSel ]) : '',
 				isTp
 					? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Signal Strength')), pwrLvSel ])
 					: E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('TX Power (1~30 dBm)')), pwrIn ]),
@@ -236,7 +238,7 @@ return view.extend({
 					payload.ssid_override = ssidOvIn.value;
 					Object.keys(bandControls).forEach(function(k) {
 						payload[k + '_disabled'] = bandControls[k].dis.checked;
-						payload[k + '_channel'] = bandControls[k].ch.value;
+						payload[k + '_channel'] = bandControls[k].ch.disabled ? '' : bandControls[k].ch.value;
 						payload[k + '_htmode'] = bandControls[k].ht.value;
 						if (bandControls[k].lv) {
 							payload[k + '_power_level'] = bandControls[k].lv.value;

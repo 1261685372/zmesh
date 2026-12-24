@@ -37,6 +37,8 @@ extern "C" {
 #define ZMESH_CMDU_AP_CAP_QUERY         0x8001U
 #define ZMESH_CMDU_AP_CAP_REPORT        0x8002U
 #define ZMESH_CMDU_MAP_POLICY_CFG_REQ   0x8003U
+#define ZMESH_CMDU_CHANNEL_SEL_REQ      0x8006U
+#define ZMESH_CMDU_CHANNEL_SEL_RESP     0x8007U
 #define ZMESH_CMDU_AP_METRICS_QUERY     0x800BU
 #define ZMESH_CMDU_AP_METRICS_RESP      0x800CU
 #define ZMESH_CMDU_ASSOC_STA_METRICS_Q  0x800DU
@@ -51,6 +53,7 @@ extern "C" {
 #define ZMESH_TLV_AL_MAC                0x01U
 #define ZMESH_TLV_MAC_ADDR              0x02U
 #define ZMESH_TLV_DEVICE_INFO           0x03U
+#define ZMESH_TLV_DEVICE_BRIDGING_CAP   0x04U
 #define ZMESH_TLV_1905_NEIGHBOR         0x07U
 #define ZMESH_TLV_LINK_METRIC_QUERY     0x08U
 #define ZMESH_TLV_TX_LINK_METRIC        0x09U
@@ -69,6 +72,9 @@ extern "C" {
 #define ZMESH_TLV_ASSOC_CLIENTS         0x84U
 #define ZMESH_TLV_AP_RADIO_BASIC_CAPS   0x85U
 #define ZMESH_TLV_METRIC_RPT_POLICY     0x8AU
+#define ZMESH_TLV_CHANNEL_PREFERENCE    0x8BU
+#define ZMESH_TLV_TRANSMIT_POWER_LIMIT  0x8DU
+#define ZMESH_TLV_CHANNEL_SEL_RESP      0x8EU
 #define ZMESH_TLV_CLIENT_ASSOC_EVENT    0x92U
 #define ZMESH_TLV_AP_METRIC_QUERY       0x93U
 #define ZMESH_TLV_AP_METRICS            0x94U
@@ -245,6 +251,9 @@ struct zmesh_wsc_session {
 	char    peer_model[48];
 	char    peer_serial[32];
 	bool    active;
+	/* Vendor M2 quirks, set by zmeshd before building M2. */
+	bool    m2_mtk_turnkey;      /* H3C HL202-DU / MTK Turnkey M2 attribute layout */
+	bool    m2_outer_map_ext;    /* Realtek: outer WSC VendorExt id=6 (Multi-AP ext) */
 };
 
 /* Core CMDU encode/decode */
@@ -292,7 +301,7 @@ zmesh_err_t zmesh_1905_build_autocfg_search(uint8_t *buf, size_t cap, size_t *ou
 					    uint8_t band,
 					    const struct zmesh_ext_caps_msg *opt_ext);
 zmesh_err_t zmesh_1905_build_autocfg_resp(uint8_t *buf, size_t cap, size_t *out_len,
-					  uint16_t mid, uint8_t band,
+					  uint16_t mid, const uint8_t al_mac[6], uint8_t band,
 					  const struct zmesh_ext_caps_msg *opt_ext);
 zmesh_err_t zmesh_1905_build_autocfg_renew(uint8_t *buf, size_t cap, size_t *out_len,
 					   uint16_t mid, const uint8_t al_mac[6],
@@ -303,6 +312,8 @@ zmesh_err_t zmesh_1905_build_topo_notif_assoc(uint8_t *buf, size_t cap, size_t *
 					      uint16_t mid, const uint8_t al_mac[6],
 					      const uint8_t sta_mac[6],
 					      const uint8_t bssid[6], bool joined);
+zmesh_err_t zmesh_1905_build_topo_notification(uint8_t *buf, size_t cap, size_t *out_len,
+					       uint16_t mid, const uint8_t al_mac[6]);
 zmesh_err_t zmesh_1905_parse_client_assoc_event(const struct zmesh_tlv_index *tlvs,
 						const uint8_t fallback_al[6],
 						struct zmesh_client_assoc_ev *out);
@@ -436,7 +447,26 @@ zmesh_err_t zmesh_1905_build_ctrl_topo_resp_tlvs(uint8_t *tlv_buf, size_t tlv_ca
 						 size_t local_radio_count,
 						 const struct zmesh_client_ir *local_clients,
 						 size_t local_client_count,
+						 const struct zmesh_node_ir *known_nodes,
+						 size_t known_node_count,
+						 const uint8_t peer_al[6],
 						 const struct zmesh_ext_caps_msg *opt_ext);
+
+/* EasyMesh channel selection (0x8006/0x8007, TLV 0x8B/0x8D/0x8E).
+ * realtek_explicit selects the full Realtek RTL8198D/TYFCA1 preference table
+ * (all non-target channels pref 0, target pref 15); otherwise a single-entry
+ * 0x8B preference is emitted. txpower_dbm: 0 = omit, >0 = dBm limit,
+ * -1 = driver default (127). */
+zmesh_err_t zmesh_1905_build_channel_sel_req(uint8_t *buf, size_t cap, size_t *out_len,
+					     uint16_t mid,
+					     const uint8_t src_al[6],
+					     const uint8_t dst_al[6],
+					     const uint8_t radio_id[6],
+					     uint8_t band, uint8_t channel,
+					     uint16_t bw_mhz, bool realtek_explicit,
+					     int8_t txpower_dbm);
+int zmesh_1905_parse_channel_sel_resp(const struct zmesh_tlv_index *tlvs,
+				      uint8_t *radio_id_out, uint8_t *code_out);
 
 /* M3: 7-Platform RSSI/RCPI Sanitization & Multi-AP 0x8003/0x800B/0x800D/0xC8 Telemetry */
 int8_t      zmesh_rcpi_to_dbm(uint8_t rcpi);

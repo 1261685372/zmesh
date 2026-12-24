@@ -912,6 +912,73 @@ static bool is_generic_model_name(const char *m)
 	return false;
 }
 
+/*
+ * EasyMesh vendor quirks for the two FTTR original-firmware devices we
+ * interoperate with over standard 1905/WSC only:
+ *   - H3C HL202-DU (OUI 44:76:09, MTK Turnkey p1905_managerd + mapd)
+ *   - Realtek RTL8198D/TYFCA1 (M1 model RTL8198D/RTL9617C/TYFCA1)
+ * The strings profile_id/vendor/model are the only carrier; no device-side
+ * telnet/HTTP configuration is ever used.
+ */
+typedef enum {
+	ZMESH_EM_VENDOR_GENERIC = 0,
+	ZMESH_EM_VENDOR_H3C,
+	ZMESH_EM_VENDOR_REALTEK
+} zmesh_em_vendor_t;
+
+static bool ci_contains(const char *hay, const char *needle)
+{
+	size_t nlen;
+
+	if (!hay || !needle || !needle[0])
+		return false;
+	nlen = strlen(needle);
+	while (*hay) {
+		if (strncasecmp(hay, needle, nlen) == 0)
+			return true;
+		hay++;
+	}
+	return false;
+}
+
+static zmesh_em_vendor_t easymesh_vendor_of(const struct zmesh_node_ir *nd)
+{
+	if (!nd)
+		return ZMESH_EM_VENDOR_GENERIC;
+	if (strcmp(nd->profile_id, "h3c_hl202du") == 0)
+		return ZMESH_EM_VENDOR_H3C;
+	if (nd->al_mac[0] == 0x44U && nd->al_mac[1] == 0x76U && nd->al_mac[2] == 0x09U)
+		return ZMESH_EM_VENDOR_H3C;
+	if (strcmp(nd->profile_id, "realtek_tyfca1") == 0)
+		return ZMESH_EM_VENDOR_REALTEK;
+	if (ci_contains(nd->model, "RTL8198D") || ci_contains(nd->model, "RTL9617C") ||
+	    ci_contains(nd->model, "TYFCA1") || ci_contains(nd->vendor, "Realtek"))
+		return ZMESH_EM_VENDOR_REALTEK;
+	return ZMESH_EM_VENDOR_GENERIC;
+}
+
+static void classify_easymesh_node(struct zmesh_node_ir *nd)
+{
+	zmesh_em_vendor_t v;
+
+	if (!nd)
+		return;
+	v = easymesh_vendor_of(nd);
+	if (v == ZMESH_EM_VENDOR_H3C) {
+		(void)snprintf(nd->profile_id, sizeof(nd->profile_id), "h3c_hl202du");
+		if (!nd->vendor[0] || strcasecmp(nd->vendor, "WFA EasyMesh") == 0)
+			(void)snprintf(nd->vendor, sizeof(nd->vendor), "H3C");
+		if (!nd->model[0] || is_generic_model_name(nd->model))
+			(void)snprintf(nd->model, sizeof(nd->model), "HL202-DU");
+	} else if (v == ZMESH_EM_VENDOR_REALTEK) {
+		(void)snprintf(nd->profile_id, sizeof(nd->profile_id), "realtek_tyfca1");
+		if (!nd->vendor[0] || strcasecmp(nd->vendor, "WFA EasyMesh") == 0)
+			(void)snprintf(nd->vendor, sizeof(nd->vendor), "Realtek");
+		if (!nd->model[0] || is_generic_model_name(nd->model))
+			(void)snprintf(nd->model, sizeof(nd->model), "TYFCA1");
+	}
+}
+
 static int find_node_idx(const struct zmeshd_state *st, const uint8_t al_mac[6])
 {
 	size_t i;
@@ -1174,7 +1241,9 @@ static int upsert_node_idx(struct zmeshd_state *st,
 		struct zmesh_node_ir *dst = &st->nodes[idx];
 		if (in->name[0])
 			(void)snprintf(dst->name, sizeof(dst->name), "%s", in->name);
-		if (in->vendor[0])
+		if (in->vendor[0] &&
+		    !(strcmp(in->vendor, "WFA EasyMesh") == 0 && dst->vendor[0] &&
+		      strcmp(dst->vendor, "WFA EasyMesh") != 0))
 			(void)snprintf(dst->vendor, sizeof(dst->vendor), "%s", in->vendor);
 		if (in->model[0] && (!dst->model[0] || !is_generic_model_name(in->model)))
 			(void)snprintf(dst->model, sizeof(dst->model), "%s", in->model);
@@ -1307,11 +1376,13 @@ static int upsert_node_idx(struct zmeshd_state *st,
 			for (p = 0U; p < in->port_count && p < ZMESH_MAX_PORTS; ++p)
 				dst->ports[p] = in->ports[p];
 		}
+		classify_easymesh_node(dst);
 		return idx;
 	}
 	if (st->node_count >= ZMESH_MAX_NODES)
 		return -1;
 	st->nodes[st->node_count] = *in;
+	classify_easymesh_node(&st->nodes[st->node_count]);
 	st->nodes[st->node_count].online = true;
 	st->nodes[st->node_count].rx_packets = 1U;
 	st->nodes[st->node_count].last_seen_ms = zmesh_mono_ms();
@@ -1575,6 +1646,7 @@ static struct zmesh_node_ir *host_find_or_add_node(void *host_ctx,
 		nd = &st->nodes[idx];
 		if (can_override_node_proto(st, nd, proto_id))
 			(void)snprintf(nd->proto_id, sizeof(nd->proto_id), "%s", proto_id);
+		classify_easymesh_node(nd);
 		nd->online = true;
 		nd->rx_packets++;
 		nd->last_seen_ms = zmesh_mono_ms();
@@ -3579,6 +3651,66 @@ static void fill_ctrl_ext_caps(const struct zmeshd_state *st,
 	zmesh_read_os_version(caps->fw_ver, sizeof(caps->fw_ver));
 }
 
+/* Build and send a fragment-safe controller Topology Response (0x0003). */
+static void send_ctrl_topo_resp(struct zmeshd_state *st, const uint8_t dst_mac[6],
+				uint16_t mid)
+{
+	struct zmesh_ext_caps_msg ext;
+	bool has_ext = false;
+	size_t txlen = 0U;
+
+	fill_ctrl_ext_caps(st, &ext, &has_ext);
+	if (zmesh_1905_build_ctrl_topo_resp_tlvs(
+		    st->topo_resp_tlvs, sizeof(st->topo_resp_tlvs), &txlen,
+		    st->net.local_mac,
+		    st->local_hapd.radios, st->local_hapd.radio_count,
+		    st->local_hapd.clients, st->local_hapd.client_count,
+		    st->nodes, st->node_count, dst_mac,
+		    has_ext ? &ext : NULL) == ZMESH_OK) {
+		/* ZTE peer onboarding: append the vendor dev-iden ext TLV
+		 * (kept out of the builder so the stock path stays clean). */
+		if (zte_dev_iden_allowed(st, dst_mac))
+			(void)zmesh_1905_append_zte_dev_iden_ext_tlv(
+				st->topo_resp_tlvs, sizeof(st->topo_resp_tlvs),
+				&txlen, st->net.local_mac, st->local_model,
+				st->market_sign);
+		(void)host_send_cmdu_frag(st, dst_mac, ZMESH_CMDU_TOPO_RESPONSE,
+					  mid, 0U, st->topo_resp_tlvs, txlen);
+	}
+}
+
+static bool is_h3c_oui(const uint8_t mac[6])
+{
+	return mac && mac[0] == 0x44U && mac[1] == 0x76U && mac[2] == 0x09U;
+}
+
+/*
+ * H3C HL202-DU orphan unlock needs more than 0x0008: after the bare
+ * Autoconfig Response, MTK mapd expects Discovery + full 0x0003 (0x04
+ * bridging capability + 0x07 neighbors) + 0x0001 Notification + 0x0002 Query
+ * so it registers the controller AL ID and computes Distance=1.
+ */
+static void send_h3c_registration_sequence(struct zmeshd_state *st,
+					   const uint8_t dst_mac[6])
+{
+	uint8_t buf[512];
+	size_t len = 0U;
+
+	if (zmesh_1905_build_discovery(buf, sizeof(buf), &len, ++st->mid_seq,
+				       st->net.local_mac, st->net.local_mac,
+				       NULL) == ZMESH_OK) {
+		(void)zmeshd_net_send_l2(&st->net, ZMESH_1905_MCAST_MAC,
+					 ZMESH_ETH_P_1905, buf, len);
+	}
+	send_ctrl_topo_resp(st, dst_mac, ++st->mid_seq);
+	if (zmesh_1905_build_topo_notification(buf, sizeof(buf), &len, ++st->mid_seq,
+					       st->net.local_mac) == ZMESH_OK) {
+		(void)zmeshd_net_send_l2(&st->net, ZMESH_1905_MCAST_MAC,
+					 ZMESH_ETH_P_1905, buf, len);
+	}
+	send_topo_query_to(st, dst_mac);
+}
+
 static void send_periodic_discovery(struct zmeshd_state *st)
 {
 	uint8_t buf[512];
@@ -4153,6 +4285,11 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 		(void)snprintf(st->rx_wnode.serial_number, sizeof(st->rx_wnode.serial_number),
 			       "%s", st->wsc_sess.peer_serial);
 	widx = upsert_node_idx(st, &st->rx_wnode, NULL);
+	if (widx >= 0) {
+		zmesh_em_vendor_t ev = easymesh_vendor_of(&st->nodes[widx]);
+		st->wsc_sess.m2_mtk_turnkey = (ev == ZMESH_EM_VENDOR_H3C);
+		st->wsc_sess.m2_outer_map_ext = (ev == ZMESH_EM_VENDOR_REALTEK);
+	}
 	/*
 	 * An M2 with the untouched profile would open a network "ZMesh" on the
 	 * agent, bridged into this LAN. Once a profile is set, renew_tick() asks
@@ -4164,9 +4301,14 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 		zmesh_wsc_session_clear(&st->wsc_sess);
 		return;
 	}
-	/* Stock ZTE runs WSC per band; other agents answer any Renew for all radios */
-	if ((st->wsc_sess.peer_rf_bands == ZMESH_RENEW_2G ||
-	     st->wsc_sess.peer_rf_bands == ZMESH_RENEW_5G) && wsc_peer_is_zte(st, src_mac, tlvs))
+	/*
+	 * Agents that send one M1 per band (stock ZTE, Realtek/TYFCA1, H3C
+	 * HL202-DU) report RF Bands 0x01 (2.4G) or 0x02 (5G) in the M1. Mark
+	 * only that band fetched so renew_tick() can still ask for the other
+	 * band; an M1 carrying both bands keeps ZMESH_RENEW_BANDS.
+	 */
+	if (st->wsc_sess.peer_rf_bands == ZMESH_RENEW_2G ||
+	    st->wsc_sess.peer_rf_bands == ZMESH_RENEW_5G)
 		bands = st->wsc_sess.peer_rf_bands;
 
 	fprintf(stderr,
@@ -4363,6 +4505,16 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 				parse_sta_link_metrics_tlvs(st, midx, &st->rx_tlvs);
 			}
 			return ZMESH_OK;
+		} else if (hdr.msg_type == ZMESH_CMDU_CHANNEL_SEL_RESP) {
+			uint8_t rid[6], code = 0xFFU;
+			if (zmesh_1905_parse_channel_sel_resp(&st->rx_tlvs, rid, &code)) {
+				fprintf(stderr,
+					"zmeshd: CHAN_SEL_RESP src=%02x:%02x:%02x:%02x:%02x:%02x radio=%02x:%02x:%02x:%02x:%02x:%02x code=%u\n",
+					src_mac[0], src_mac[1], src_mac[2], src_mac[3], src_mac[4], src_mac[5],
+					rid[0], rid[1], rid[2], rid[3], rid[4], rid[5],
+					(unsigned)code);
+			}
+			return ZMESH_OK;
 		}
 	}
 
@@ -4396,7 +4548,7 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 				zmesh_tlv_find(&st->rx_tlvs, ZMESH_TLV_AUTOCFG_FREQ_BAND);
 			uint8_t band = (fb && fb->len >= 1U) ? fb->val[0] : ZMESH_1905_BAND_5G;
 			if (zmesh_1905_build_autocfg_resp(txbuf, sizeof(st->tx_frag_buf), &txlen,
-							  hdr.mid, band,
+							  hdr.mid, st->net.local_mac, band,
 							  has_ext ? &ext : NULL) == ZMESH_OK) {
 				if (zte_dev_iden_allowed(st, src_mac))
 					(void)zmesh_1905_append_zte_dev_iden_ext(
@@ -4405,26 +4557,11 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 						st->market_sign);
 				(void)zmeshd_net_send_l2(&st->net, src_mac, ZMESH_ETH_P_1905,
 							 txbuf, txlen);
+				if (is_h3c_oui(src_mac))
+					send_h3c_registration_sequence(st, src_mac);
 			}
 		} else if (hdr.msg_type == ZMESH_CMDU_TOPO_QUERY) {
-			/* host_send_cmdu_frag() uses st->tx_frag_buf as its frame
-			 * buffer, so build the TLV template in st->topo_resp_tlvs
-			 * (kept in zmeshd_state rather than stack to stay under
-			 * -Wframe-larger-than=1536) to avoid memcpy() overlap. */
-			if (zmesh_1905_build_ctrl_topo_resp_tlvs(
-					st->topo_resp_tlvs, sizeof(st->topo_resp_tlvs), &txlen,
-					st->net.local_mac,
-					st->local_hapd.radios, st->local_hapd.radio_count,
-					st->local_hapd.clients, st->local_hapd.client_count,
-					has_ext ? &ext : NULL) == ZMESH_OK) {
-				if (zte_dev_iden_allowed(st, src_mac))
-					(void)zmesh_1905_append_zte_dev_iden_ext_tlv(
-						st->topo_resp_tlvs, sizeof(st->topo_resp_tlvs),
-						&txlen, st->net.local_mac, st->local_model,
-						st->market_sign);
-				(void)host_send_cmdu_frag(st, src_mac, ZMESH_CMDU_TOPO_RESPONSE,
-							  hdr.mid, 0U, st->topo_resp_tlvs, txlen);
-			}
+			send_ctrl_topo_resp(st, src_mac, hdr.mid);
 		}
 #ifndef ZMESH_NO_WSC
 		else if (hdr.msg_type == ZMESH_CMDU_AP_AUTOCFG_WSC) {

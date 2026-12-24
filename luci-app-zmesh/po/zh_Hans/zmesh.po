@@ -2082,3 +2082,6 @@ msgstr "防乒乓放行信号阈值 (dBm)"
 
 msgid "BTM Reject Retry Backoff (ms)"
 msgstr "BTM 拒绝后重试间隔 (ms)"
+
+msgid "This band channel cannot be changed by the vendor firmware"
+msgstr "该频段信道无法通过原厂固件修改"
