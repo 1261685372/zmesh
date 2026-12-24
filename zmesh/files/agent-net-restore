@@ -43,7 +43,7 @@ wan_device() {
 	local sec dev
 	for sec in $(net_sections); do
 		case "$sec" in
-			wan|wan6|wan[0-9]*) ;;
+			wan*) ;;
 			*) continue ;;
 		esac
 		dev="$(uci -q get "network.$sec.device" 2>/dev/null || true)"
