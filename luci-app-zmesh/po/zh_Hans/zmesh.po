@@ -2079,3 +2079,6 @@ msgstr "防乒乓保护时间窗口 (ms)"
 
 msgid "Anti-Ping-Pong Release RSSI (dBm)"
 msgstr "防乒乓放行信号阈值 (dBm)"
+
+msgid "BTM Reject Retry Backoff (ms)"
+msgstr "BTM 拒绝后重试间隔 (ms)"

@@ -20,7 +20,7 @@ generate_json_config() {
 	local mobility_domain ft_over_ds roam_rssi_2g roam_rssi_5g roam_rssi_threshold
 	local roam_hysteresis roam_cooldown roam_auto_steer roam_force fast_roam_offload
 	local roam_assoc_grace_ms roam_accept_lock_ms roam_weak_samples roam_cooldown_enable roam_anti_pingpong
-	local roam_anti_pingpong_ms roam_anti_pingpong_rssi
+	local roam_anti_pingpong_ms roam_anti_pingpong_rssi roam_reject_backoff_ms
 	local wps_gate_1905 fttr_auto_enroll
 	local ssid_5g psk_5g enc_5g ssid_5gh psk_5gh enc_5gh
 	local essid_suffix hidden wifi5_compat beacon_interval zte_acd zte_acd_def
@@ -69,11 +69,13 @@ generate_json_config() {
 	config_get_bool roam_anti_pingpong global roam_anti_pingpong 1
 	config_get roam_anti_pingpong_ms global roam_anti_pingpong_ms '60000'
 	config_get roam_anti_pingpong_rssi global roam_anti_pingpong_rssi '-80'
+	config_get roam_reject_backoff_ms global roam_reject_backoff_ms '10000'
 	case "$roam_assoc_grace_ms" in ''|*[!0-9]*) roam_assoc_grace_ms=8000 ;; esac
 	case "$roam_accept_lock_ms" in ''|*[!0-9]*) roam_accept_lock_ms=10000 ;; esac
 	case "$roam_weak_samples" in ''|*[!0-9]*) roam_weak_samples=2 ;; esac
 	case "$roam_cooldown" in ''|*[!0-9]*) roam_cooldown=45 ;; esac
 	case "$roam_anti_pingpong_ms" in ''|*[!0-9]*) roam_anti_pingpong_ms=60000 ;; esac
+	case "$roam_reject_backoff_ms" in ''|*[!0-9]*) roam_reject_backoff_ms=10000 ;; esac
 	config_get_bool roam_auto_steer global roam_auto_steer 1
 	config_get_bool roam_force global roam_force 0
 	config_get_bool fast_roam_offload global fast_roam_offload 1
@@ -191,6 +193,7 @@ generate_json_config() {
   "roam_anti_pingpong": $roam_anti_pingpong,
   "roam_anti_pingpong_ms": $roam_anti_pingpong_ms,
   "roam_anti_pingpong_rssi": $roam_anti_pingpong_rssi,
+  "roam_reject_backoff_ms": $roam_reject_backoff_ms,
   "roam_auto_steer": $roam_auto_steer,
   "roam_force": $roam_force,
   "fast_roam_offload": $fast_roam_offload,

@@ -82,6 +82,7 @@ return view.extend({
 		var roamAntiPPChk = E('input', { 'type': 'checkbox', 'checked': cfg.roam_anti_pingpong !== false ? 'checked' : null, 'disabled': disAttr });
 		var roamAntiPPmsIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '5000', 'max': '600000', 'step': '1000', 'value': String(cfg.roam_anti_pingpong_ms || 60000), 'disabled': disAttr });
 		var roamAntiPPrssiIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '-95', 'max': '-40', 'value': String(cfg.roam_anti_pingpong_rssi || -80), 'disabled': disAttr });
+		var roamRejectBackoffIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '1000', 'max': '600000', 'step': '1000', 'value': String(cfg.roam_reject_backoff_ms || 10000), 'disabled': disAttr });
 		var roamForceChk = E('input', { 'type': 'checkbox', 'checked': cfg.roam_force ? 'checked' : null, 'disabled': disAttr });
 		var beaconIntIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '40', 'max': '1000', 'value': String(cfg.beacon_interval || 100), 'disabled': disAttr });
 
@@ -348,6 +349,7 @@ return view.extend({
 					roam_anti_pingpong: roamAntiPPChk.checked,
 					roam_anti_pingpong_ms: Number(roamAntiPPmsIn.value),
 					roam_anti_pingpong_rssi: Number(roamAntiPPrssiIn.value),
+					roam_reject_backoff_ms: Number(roamRejectBackoffIn.value),
 					roam_force: roamForceChk.checked,
 					beacon_interval: Number(beaconIntIn.value),
 					backhaul_mode: bhModeSel.value,
@@ -551,6 +553,7 @@ return view.extend({
 					]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Anti-Ping-Pong Window (ms)')), roamAntiPPmsIn ]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Anti-Ping-Pong Release RSSI (dBm)')), roamAntiPPrssiIn ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('BTM Reject Retry Backoff (ms)')), roamRejectBackoffIn ]),
 					E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Weak-Signal Force Kick')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [

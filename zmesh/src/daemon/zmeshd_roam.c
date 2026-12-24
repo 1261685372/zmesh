@@ -26,13 +26,15 @@ void zmeshd_roam_init(struct zmeshd_roam_engine *eng)
 	eng->anti_pingpong  = true;
 	eng->anti_pingpong_ms = (uint32_t)ZMESH_ROAM_ANTI_PINGPONG_MS;
 	eng->anti_pingpong_rssi = ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM;
+	eng->reject_backoff_ms = 10000U;
 }
 
 void zmeshd_roam_set_timing(struct zmeshd_roam_engine *eng,
 			    uint32_t assoc_grace_ms, uint32_t accept_lock_ms,
 			    uint8_t weak_samples, bool cooldown_enable,
 			    uint32_t cooldown_sec, bool anti_pingpong,
-			    uint32_t anti_pingpong_ms, int8_t anti_pingpong_rssi)
+			    uint32_t anti_pingpong_ms, int8_t anti_pingpong_rssi,
+			    uint32_t reject_backoff_ms)
 {
 	if (!eng)
 		return;
@@ -44,6 +46,7 @@ void zmeshd_roam_set_timing(struct zmeshd_roam_engine *eng,
 	eng->anti_pingpong  = anti_pingpong;
 	eng->anti_pingpong_ms = anti_pingpong_ms ? anti_pingpong_ms : (uint32_t)ZMESH_ROAM_ANTI_PINGPONG_MS;
 	eng->anti_pingpong_rssi = anti_pingpong_rssi ? anti_pingpong_rssi : ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM;
+	eng->reject_backoff_ms = reject_backoff_ms ? reject_backoff_ms : 10000U;
 }
 
 static uint32_t roam_assoc_grace_ms(const struct zmeshd_roam_engine *eng)
@@ -305,13 +308,10 @@ zmeshd_roam_observe_sta(struct zmeshd_roam_engine *eng,
 			if (!e->has_rssi) {
 				e->rssi_q4 = sample_q4;
 				e->has_rssi = true;
-			} else if ((int)norm <= (int)eff_thr &&
-				   (int)e->rssi_q4 - (int)sample_q4 >= 16) {
-				/* Inside weak zone and dropping: track the sample 7/8 so
-				 * steering reacts in ~1-2 polls instead of lagging behind
-				 * the real signal by 15-20 dB. */
-				int num = (int)e->rssi_q4 + 7 * (int)sample_q4;
-				e->rssi_q4 = (int16_t)((num < 0) ? ((num - 4) / 8) : ((num + 4) / 8));
+			} else if ((int)norm <= (int)eff_thr && sample_q4 < e->rssi_q4) {
+				/* Inside weak zone and dropping: follow the fresh sample
+				 * immediately so steering is not delayed by EWMA lag. */
+				e->rssi_q4 = sample_q4;
 			} else if ((int)e->rssi_q4 - (int)sample_q4 >= 128) {
 				/* Steep drop before crossing the threshold: 6/8 tracking */
 				int num = 2 * (int)e->rssi_q4 + 6 * (int)sample_q4;
@@ -539,12 +539,17 @@ static void roam_apply_reject_backoff(struct zmeshd_roam_engine *eng,
 	e->btm_inflight = false;
 	if (e->reject_streak < 10U)
 		e->reject_streak++;
-	if (e->reject_streak == 1U)
-		wait_ms = ZMESH_ROAM_BACKOFF_1_MS; /* 45s */
-	else if (e->reject_streak == 2U)
-		wait_ms = ZMESH_ROAM_BACKOFF_2_MS; /* 120s */
-	else
-		wait_ms = ZMESH_ROAM_BACKOFF_3_MS; /* 1800s (30m) */
+	{
+		uint32_t base = eng->reject_backoff_ms ? eng->reject_backoff_ms : 10000U;
+		if (e->reject_streak == 1U)
+			wait_ms = base;
+		else if (e->reject_streak == 2U)
+			wait_ms = base * 3U;
+		else
+			wait_ms = base * 12U;
+		if (wait_ms > 1800000ULL)
+			wait_ms = 1800000ULL;
+	}
 	e->cooldown_until_ms = now_ms + wait_ms;
 	eng->btm_rejected++;
 	zmeshd_roam_push_trace(eng, now_ms, "btm_reject",
@@ -638,7 +643,8 @@ int16_t zmeshd_roam_score_bss(const struct zmeshd_roam_engine *eng,
 			      uint8_t src_slot,
 			      int8_t cur_rssi_dbm,
 			      bool is_current_bss,
-			      const struct zmesh_roam_cand_bss *cand)
+			      const struct zmesh_roam_cand_bss *cand,
+			      int8_t cross_baseline_dbm)
 {
 	int est_rssi, band_bonus, util_pen, bh_pen, adj_bonus = 0;
 
@@ -652,7 +658,10 @@ int16_t zmeshd_roam_score_bss(const struct zmeshd_roam_engine *eng,
 	} else if (cand->slot == src_slot) {
 		est_rssi = (int)cur_rssi_dbm - 6; /* Intra-node 2.4G -> 5G propagation delta */
 	} else {
-		est_rssi = -60; /* Cross-node baseline when no 11k Beacon Report available (R-RM058) */
+		/* Cross-node baseline when no 11k Beacon Report is available.
+		 * Derived from the current weak threshold + hysteresis so the
+		 * configured threshold actually controls when steering starts. */
+		est_rssi = (cross_baseline_dbm != 0) ? (int)cross_baseline_dbm : -60;
 	}
 
 	band_bonus = (((sta->cap_flags & ZMESH_STA_CAP_DUAL_BAND) != 0U) && cand->band >= 1U) ? 6 : 0;
@@ -710,6 +719,7 @@ static bool evaluate_one_sta_plan(const struct zmeshd_roam_engine *eng,
 	int16_t top_sc[ZMESH_MAX_BTM_CANDS] = { -1000, -1000, -1000 };
 	int16_t s_cur;
 	int8_t cur_rssi;
+	int8_t cross_baseline = -60;
 	bool has_remote_cand = false, is_cross, is_hard;
 	size_t j;
 	uint8_t k, out_cnt = 0U;
@@ -723,7 +733,12 @@ static bool evaluate_one_sta_plan(const struct zmeshd_roam_engine *eng,
 	cur_rssi = zmeshd_roam_smoothed_dbm(e);
 	if (cur_rssi == ZMESH_RSSI_INVALID)
 		return false;
-	s_cur = zmeshd_roam_score_bss(eng, e, cur->slot, cur_rssi, true, cur);
+	s_cur = zmeshd_roam_score_bss(eng, e, cur->slot, cur_rssi, true, cur, 0);
+	{
+		int eff_hyst0 = (hysteresis_db > 0) ? (int)hysteresis_db : 8;
+		int8_t thr_cur0 = (e->band == 0U) ? thr_2g_dbm : thr_5g_dbm;
+		cross_baseline = (int8_t)((int)thr_cur0 + eff_hyst0);
+	}
 
 	for (j = 0U; j < cand_count; ++j) {
 		const struct zmesh_roam_cand_bss *cj = &cands[j];
@@ -759,7 +774,8 @@ static bool evaluate_one_sta_plan(const struct zmeshd_roam_engine *eng,
 			has_remote_cand = true;
 		}
 
-		sj = zmeshd_roam_score_bss(eng, e, cur->slot, cur_rssi, false, cj);
+		sj = zmeshd_roam_score_bss(eng, e, cur->slot, cur_rssi, false, cj,
+					   cross_baseline);
 		if (sj > top_sc[0]) {
 			top_sc[2] = top_sc[1]; top_idx[2] = top_idx[1];
 			top_sc[1] = top_sc[0]; top_idx[1] = top_idx[0];
