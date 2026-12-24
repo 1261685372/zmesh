@@ -452,6 +452,8 @@ static zmesh_err_t xem_build_realtek_0x8006(uint8_t *buf, size_t cap, size_t *ou
 	size_t off = 0U;
 	zmesh_err_t rc;
 
+	(void)src_al;
+	(void)dst_al;
 	if (channel == 0U && txpower_dbm == 0)
 		return ZMESH_ERR_INVAL;
 	zmesh_cmdu_init(&w, buf, cap, ZMESH_CMDU_CHANNEL_SEL_REQ, mid,
