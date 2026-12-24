@@ -2326,6 +2326,7 @@ function build_protocols_info(g, mods, profs, has_local_wifi, lldp_ready) {
 	const m_owrt = mod_by_id['owrt_ubus'];
 	const m_l2 = mod_by_id['zml2'];
 	const m_ext = mod_by_id['zmesh_ext'];
+	const m_xem = mod_by_id['xxeasymesh'];
 
 	const vendor_matrix = [
 		{
@@ -2334,6 +2335,13 @@ function build_protocols_info(g, mods, profs, has_local_wifi, lldp_ready) {
 			oui: 'IEEE 1905.1a / 50:6F:9A:1B',
 			status: m_em ? (m_em.mode != 'dynamic' ? 'native' : 'plugin') : 'unloaded',
 			note: m_em ? 'Standard Multi-AP controller/agent interop (wired & 4-addr wireless backhaul, WSC M1–M2, WPA3-SAE, channel & 802.11k/v BTM steering)' : UNLOADED_NOTE
+		},
+		{
+			id: 'xxeasymesh',
+			vendor: 'XxEasyMesh (H3C / Realtek Original Firmware)',
+			oui: 'H3C 44:76:09 / Realtek RTL8198D·TYFCA1',
+			status: m_xem ? (m_xem.mode != 'dynamic' ? 'native' : 'plugin') : 'unloaded',
+			note: m_xem ? 'Independent original-firmware extension driver: H3C HL202-DU MTK Turnkey M2/registration, Realtek TYFCA1 explicit 0x8B channel sync, 0x8006 radio actions; future vendor protocols live here' : UNLOADED_NOTE
 		},
 		{
 			id: 'zte_oem',
@@ -2416,6 +2424,7 @@ function build_protocols_info(g, mods, profs, has_local_wifi, lldp_ready) {
 		zmesh_ext_loaded: !!m_ext,
 		owrt_ubus_loaded: !!m_owrt,
 		aimesh_loaded: !!m_am,
+		xxeasymesh_loaded: !!m_xem,
 		vendor_matrix: vendor_matrix
 	};
 }
