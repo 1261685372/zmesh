@@ -601,8 +601,8 @@ msgstr "分钟后自动关闭。"
 msgid "This device is in Managed Agent mode; Wi-Fi and roaming policies are synced by controller ("
 msgstr "本机当前为受管子节点模式，无线配置与漫游策略由主路由（"
 
-msgid "). Hold the physical WPS button for ≥8s or click the button on the right to unbind and restore 192.168.1.1."
-msgstr "）统一下发。长按机身 WPS 键 ≥8 秒或点击右侧按钮可解绑并恢复 192.168.1.1。"
+msgid "). Click the button on the right to unbind and restore standalone router configuration."
+msgstr "）统一下发。点击右侧按钮可解绑并恢复独立路由配置。"
 
 msgid "Mesh is not yet active on this device (silent by default to prevent accidental binding). For a primary gateway without a physical WPS button, click “Start as Controller & Pair”, then press the Mesh / WPS button on the vendor agent; to join as an agent, click “Join Controller as Agent”."
 msgstr "当前设备尚未激活 Mesh（默认静默防误绑）：无物理 WPS 键的主网关可直接点“作为母路由开启并配对”，再去按原厂子路由的易展 / Mesh / WPS 键；若本机当子路由则点“作为子路由接入”。"

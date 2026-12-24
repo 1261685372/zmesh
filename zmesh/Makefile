@@ -262,6 +262,8 @@ define Package/zmeshd/install
 	$(INSTALL_BIN) ./files/50-zmesh-wps $(1)/etc/hotplug.d/button/50-zmesh-wps
 	$(INSTALL_BIN) ./files/90-zmesh-migrate $(1)/etc/uci-defaults/90-zmesh-migrate
 	$(INSTALL_BIN) ./files/sync-local-wifi.uc $(1)/usr/libexec/zmesh/sync-local-wifi
+	$(INSTALL_BIN) ./files/agent-net-setup $(1)/usr/libexec/zmesh/agent-net-setup
+	$(INSTALL_BIN) ./files/agent-net-restore $(1)/usr/libexec/zmesh/agent-net-restore
 	$(INSTALL_BIN) ./files/10-bridge-fdb.sh $(1)/usr/libexec/zmesh/hooks.d/roam.d/10-bridge-fdb.sh
 	$(INSTALL_DATA) ./files/zmeshd.keep $(1)/lib/upgrade/keep.d/zmeshd
 endef

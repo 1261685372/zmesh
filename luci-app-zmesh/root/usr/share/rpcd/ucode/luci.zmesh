@@ -3263,6 +3263,7 @@ const methods = {
 			const uci = cursor();
 			uci.load('zmesh');
 			const was_en = (uci.get('zmesh', 'global', 'enabled') == '1');
+			const prev_role = canonical_role(uci.get('zmesh', 'global', 'role') || 'controller');
 			if (!uci.get('zmesh', 'global'))
 				uci.set('zmesh', 'global', 'zmesh');
 
@@ -3372,10 +3373,15 @@ const methods = {
 			}
 
 			uci.commit('zmesh');
+			const bridge = uci.get('zmesh', 'global', 'bridge') || 'br-lan';
+			const blind_wan = (uci.get('zmesh', 'global', 'blind_plug_wan') != '0') ? '1' : '0';
 			let running = false;
 			if (want_en && role == 'agent') {
-				/* Agent role: zmeshd must stay stopped, zmesh-agent owns the
-				 * radios and AL MAC. Do not run sync-local-wifi here. */
+				/* Agent role: prepare the LAN/WAN bridge and disable the local
+				 * DHCP server before handing the radios to zmesh-agent. */
+				if (access('/usr/libexec/zmesh/agent-net-setup'))
+					system(`/usr/libexec/zmesh/agent-net-setup --bridge ${shell_quote(bridge)} --blind-wan ${blind_wan} >/dev/null 2>&1`);
+				/* zmeshd must stay stopped; zmesh-agent owns radios and AL MAC. */
 				system('/etc/init.d/zmeshd stop >/dev/null 2>&1');
 				if (access('/etc/init.d/zmesh-agent')) {
 					system('/etc/init.d/zmesh-agent enable >/dev/null 2>&1; /etc/init.d/zmesh-agent restart >/dev/null 2>&1');
@@ -3383,11 +3389,19 @@ const methods = {
 					running = agent_service_running();
 				}
 			} else if (want_en) {
+				if (prev_role == 'agent' || access('/etc/zmesh-agent-net-backup/network')) {
+					if (access('/usr/libexec/zmesh/agent-net-restore'))
+						system(`/usr/libexec/zmesh/agent-net-restore --bridge ${shell_quote(bridge)} >/dev/null 2>&1`);
+				}
 				sync_local_wifi(true);
 				if (access('/etc/init.d/zmesh-agent'))
 					system('/etc/init.d/zmesh-agent stop >/dev/null 2>&1');
 				running = ensure_zmeshd(true, true, ssid);
 			} else {
+				if (prev_role == 'agent' || access('/etc/zmesh-agent-net-backup/network')) {
+					if (access('/usr/libexec/zmesh/agent-net-restore'))
+						system(`/usr/libexec/zmesh/agent-net-restore --bridge ${shell_quote(bridge)} >/dev/null 2>&1`);
+				}
 				if (access('/etc/init.d/zmesh-agent'))
 					system('/etc/init.d/zmesh-agent stop >/dev/null 2>&1');
 				running = ensure_zmeshd(false, false, null);
@@ -3916,6 +3930,9 @@ const methods = {
 				}
 				if (!uci.get('zmesh', 'global'))
 					uci.set('zmesh', 'global', 'zmesh');
+				const br = g.bridge || 'br-lan';
+				if (access('/usr/libexec/zmesh/agent-net-restore'))
+					system(`/usr/libexec/zmesh/agent-net-restore --bridge ${shell_quote(br)} >/dev/null 2>&1`);
 				uci.set('zmesh', 'global', 'role', 'controller');
 				uci.set('zmesh', 'global', 'onboard_state', 'standalone');
 				uci.delete('zmesh', 'global', 'controller_id');
