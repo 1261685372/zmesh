@@ -3028,7 +3028,8 @@ const methods = {
 						message_v = '';
 					}
 				}
-				const max_age = Math.max(180, +(st.wait_time || 0) + 60);
+				const wait_v = +(st.wait_time || 0) + 60;
+				const max_age = (wait_v > 180) ? wait_v : 180;
 				if (active && ts > 0 && (time() - ts) > max_age) {
 					active = false;
 					ok_v = false;
@@ -4229,8 +4230,15 @@ const methods = {
 
 			/* Guard against concurrent upgrades */
 			const prev = read_json_file(UPGRADE_STATE_FILE);
-			if (type(prev) == 'object' && prev.active && (time() - +(prev.ts || 0)) < 150)
-				return { ok: false, error: '已有节点固件升级正在进行中，请等待完成' };
+			if (type(prev) == 'object' && prev.active && (time() - +(prev.ts || 0)) < 150) {
+				const pns = read_json_file('/tmp/zmesh_fw_node_status.json');
+				const prev_failed = (type(pns) == 'object' &&
+					pns.node_id == (prev.node_id || '') &&
+					pns.stage == 'error' &&
+					+(pns.ts || 0) >= +(prev.ts || 0));
+				if (!prev_failed)
+					return { ok: false, error: '已有节点固件升级正在进行中，请等待完成' };
+			}
 
 			let fw_size = 0;
 			if (!dry_run) {

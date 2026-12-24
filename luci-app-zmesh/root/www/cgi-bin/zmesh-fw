@@ -22,10 +22,10 @@ forbid() {
 rec="/tmp/zmesh_fw_serve_${tok}.json"
 [ -n "$tok" ] && [ -f "$rec" ] || forbid
 
-src=$(sed -n 's/.*"src":"\([^"]*\)".*/\1/p' "$rec")
-size=$(sed -n 's/.*"size":\([0-9]*\).*/\1/p' "$rec")
-ip=$(sed -n 's/.*"ip":"\([^"]*\)".*/\1/p' "$rec")
-exp=$(sed -n 's/.*"expires":\([0-9]*\).*/\1/p' "$rec")
+src=$(sed -n 's/.*"src"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$rec")
+size=$(sed -n 's/.*"size"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$rec")
+ip=$(sed -n 's/.*"ip"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$rec")
+exp=$(sed -n 's/.*"expires"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$rec")
 now=$(date +%s)
 
 if [ -z "$src" ] || [ ! -f "$src" ] || [ -z "$size" ] || [ -z "$exp" ] || \
