@@ -60,7 +60,10 @@ wan_device() {
 
 if [ -f "$BACKUP_DIR/network" ]; then
 	for f in network dhcp firewall; do
-		[ -f "$BACKUP_DIR/$f" ] && cp -f "$BACKUP_DIR/$f" "/etc/config/$f"
+		if [ -f "$BACKUP_DIR/$f" ]; then
+			cp -f "$BACKUP_DIR/$f" "/etc/config/.${f}.zmesh-tmp" && \
+				mv -f "/etc/config/.${f}.zmesh-tmp" "/etc/config/$f"
+		fi
 	done
 	rm -rf "$BACKUP_DIR"
 	logger -t zmesh-agent-net "restored pre-agent network snapshot"

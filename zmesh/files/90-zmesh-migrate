@@ -102,5 +102,15 @@ if [ "$(uci -q get zmesh.global.role 2>/dev/null || true)" = "auto" ]; then
 	dirty=1
 fi
 
+# Clear obsolete legacy agent_disabled flag (replaced by user_disabled + enabled)
+if [ -n "$(uci -q get zmesh.global.agent_disabled 2>/dev/null || true)" ]; then
+	uci delete zmesh.global.agent_disabled 2>/dev/null || true
+	dirty=1
+fi
+if [ -n "$(uci -q get zte_mesh.global.agent_disabled 2>/dev/null || true)" ]; then
+	uci delete zte_mesh.global.agent_disabled 2>/dev/null || true
+	uci commit zte_mesh 2>/dev/null || true
+fi
+
 [ "$dirty" -eq 1 ] && uci commit zmesh
 exit 0

@@ -533,7 +533,7 @@ zmesh_err_t zmesh_ext_parse_fw_upgrade(const uint8_t *payload, size_t len,
 	if (!payload || len < 38U)
 		return ZMESH_ERR_PARSE;
 	ulen = payload[37];
-	if (ulen > len - 38U || ulen >= url_cap)
+	if (ulen > len - 38U || (url_out && ulen >= url_cap))
 		return ZMESH_ERR_NOSPC;
 	if (keep_out)
 		*keep_out = payload[0] ? 1U : 0U;
@@ -1566,8 +1566,8 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 						 * flip it back. A 6G opclass is not
 						 * demoted by the channel number. */
 						if (!r->band_locked)
-							radio_set_band(r, (ch <= 14U) ? 0U :
-							      ((oc_band == 2U) ? 2U : 1U), 4U);
+							radio_set_band(r, (oc_band == 2U) ? 2U :
+							      ((ch <= 14U) ? 0U : 1U), 4U);
 						r->band_locked = 1U;
 						band_locked = true;
 						if (r->channel == 0U)
@@ -3134,14 +3134,8 @@ zmesh_err_t zmesh_1905_build_ctrl_topo_resp_tlvs(uint8_t *tlv_buf, size_t tlv_ca
 	tpos = 0U;
 	tmp[tpos++] = 1U; /* 1 bridging tuple */
 	{
+		size_t nmacs_pos = tpos++;
 		uint8_t nmacs = 1U;
-		for (i = 0U; local_radios && i < local_radio_count && i < ZMESH_MAX_RADIOS; ++i) {
-			const struct zmesh_radio_ir *r = &local_radios[i];
-			if (r->present && !r->disabled && r->bssid_verified &&
-			    zmesh_is_verified_unicast_bssid(r->bssid))
-				nmacs++;
-		}
-		tmp[tpos++] = nmacs;
 		memcpy(tmp + tpos, al_mac, 6U); tpos += 6U;
 		for (i = 0U; local_radios && i < local_radio_count && i < ZMESH_MAX_RADIOS; ++i) {
 			const struct zmesh_radio_ir *r = &local_radios[i];
@@ -3151,7 +3145,9 @@ zmesh_err_t zmesh_1905_build_ctrl_topo_resp_tlvs(uint8_t *tlv_buf, size_t tlv_ca
 			if (tpos + 6U > sizeof(tmp))
 				break;
 			memcpy(tmp + tpos, r->bssid, 6U); tpos += 6U;
+			nmacs++;
 		}
+		tmp[nmacs_pos] = nmacs;
 	}
 	if (!raw_tlv_put(tlv_buf, tlv_cap, &off, ZMESH_TLV_DEVICE_BRIDGING_CAP, tmp, tpos))
 		return ZMESH_ERR_NOSPC;

@@ -237,7 +237,9 @@ static int xem_pick_radio(const struct zmesh_node_ir *target, uint8_t band,
 
 		if (!r->present)
 			continue;
-		if (r->channel > 0U)
+		if (r->band == 2U)
+			band_ok = false; /* 6 GHz must not match 2.4/5 GHz */
+		else if (r->channel > 0U)
 			band_ok = (band == 0U) ? (r->channel <= 14U) : (r->channel > 14U);
 		else
 			band_ok = (r->band == band);

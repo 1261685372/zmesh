@@ -70,11 +70,16 @@ generate_json_config() {
 	config_get roam_anti_pingpong_ms global roam_anti_pingpong_ms '60000'
 	config_get roam_anti_pingpong_rssi global roam_anti_pingpong_rssi '-80'
 	config_get roam_reject_backoff_ms global roam_reject_backoff_ms '10000'
+	case "$roam_rssi_2g" in -*[0-9]*) case "${roam_rssi_2g#-}" in ''|*[!0-9]*) roam_rssi_2g=-78 ;; esac ;; ''|*[!0-9]*) roam_rssi_2g=-78 ;; esac
+	case "$roam_rssi_5g" in -*[0-9]*) case "${roam_rssi_5g#-}" in ''|*[!0-9]*) roam_rssi_5g=-74 ;; esac ;; ''|*[!0-9]*) roam_rssi_5g=-74 ;; esac
+	case "$roam_rssi_threshold" in -*[0-9]*) case "${roam_rssi_threshold#-}" in ''|*[!0-9]*) roam_rssi_threshold=-74 ;; esac ;; ''|*[!0-9]*) roam_rssi_threshold=-74 ;; esac
+	case "$roam_hysteresis" in ''|*[!0-9]*) roam_hysteresis=8 ;; esac
 	case "$roam_assoc_grace_ms" in ''|*[!0-9]*) roam_assoc_grace_ms=8000 ;; esac
 	case "$roam_accept_lock_ms" in ''|*[!0-9]*) roam_accept_lock_ms=10000 ;; esac
 	case "$roam_weak_samples" in ''|*[!0-9]*) roam_weak_samples=2 ;; esac
 	case "$roam_cooldown" in ''|*[!0-9]*) roam_cooldown=45 ;; esac
 	case "$roam_anti_pingpong_ms" in ''|*[!0-9]*) roam_anti_pingpong_ms=60000 ;; esac
+	case "$roam_anti_pingpong_rssi" in -*[0-9]*) case "${roam_anti_pingpong_rssi#-}" in ''|*[!0-9]*) roam_anti_pingpong_rssi=-80 ;; esac ;; ''|*[!0-9]*) roam_anti_pingpong_rssi=-80 ;; esac
 	case "$roam_reject_backoff_ms" in ''|*[!0-9]*) roam_reject_backoff_ms=10000 ;; esac
 	config_get_bool roam_auto_steer global roam_auto_steer 1
 	config_get_bool roam_force global roam_force 0
@@ -273,6 +278,9 @@ start_service() {
 	config_load zmesh
 	config_get_bool enabled global enabled 1
 	if [ "$enabled" -ne 1 ]; then
+		if [ -x /etc/init.d/zmesh-agent ]; then
+			/etc/init.d/zmesh-agent stop >/dev/null 2>&1 || true
+		fi
 		restore_local_wifi_if_disabled
 		return 0
 	fi

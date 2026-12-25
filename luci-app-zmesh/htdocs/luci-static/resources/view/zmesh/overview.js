@@ -821,6 +821,14 @@ return view.extend({
 								(_('Guest Wi-Fi timer active; auto-off in ~') + Math.ceil(d.guest_remaining_sec / 60) + (' ' + _('min.'))))))
 			]) : '',
 
+			(isAgent && d.enabled && d.agent_status && !d.agent_status.running) ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn' }, [
+				E('span', {}, [
+					d.agent_status.installed === false
+						? _('Managed Agent mode is enabled, but zmesh-agent is not installed. Install zmesh-agent or switch back to Controller mode.')
+						: _('Managed Agent mode is enabled, but zmesh-agent is not running (no radios or Wi-Fi configuration can be applied). Check /etc/init.d/zmesh-agent status or save settings again to restart.')
+				])
+			]) : '',
+
 			(isAgent && d.agent_status && (d.agent_status.pairing_required || (d.agent_status.last_reject && d.agent_status.last_reject !== ''))) ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn' }, [
 				E('span', {}, [
 					_('Controller rejected this agent (pairing window closed). Open pairing on the controller (Start Pairing / pair start) and retry.'),

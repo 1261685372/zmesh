@@ -24,7 +24,7 @@
 _Static_assert(sizeof(void *) != 8U || sizeof(struct zmesh_mod_desc) == 72U,
 	       "ABI v1 struct zmesh_mod_desc size changed from 72 bytes");
 _Static_assert(sizeof(void *) != 8U || sizeof(struct zmesh_proto_ops) == 72U,
-	       "ABI v1 struct zmesh_proto_ops size changed from 56 bytes");
+	       "ABI v3 struct zmesh_proto_ops size changed from 72 bytes");
 
 static bool ends_with(const char *str, const char *suffix)
 {

@@ -215,7 +215,7 @@ return view.extend({
 				!is1905 ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Disable Radio Band')), disChk ]) : '',
 				E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel')), chSel ]),
 				chNote,
-				(!is1905 || isTp || node.proto === 'zte-1905') ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel Width')), htSel ]) : '',
+				(!is1905 || isTp) ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel Width')), htSel ]) : '',
 				isTp
 					? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Signal Strength')), pwrLvSel ])
 					: E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('TX Power (1~30 dBm)')), pwrIn ]),

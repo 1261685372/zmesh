@@ -438,7 +438,7 @@ static void test_stage_z2_foundation(void)
 		struct zmeshd_ir_ctx ctx;
 		struct zmesh_mod_desc bad_desc = g_mock_desc;
 
-		assert(sizeof(struct zmesh_proto_ops) == 7U * sizeof(void *));
+		assert(sizeof(struct zmesh_proto_ops) == 9U * sizeof(void *));
 		zmeshd_ir_init(&ctx);
 		bad_desc.struct_size = (uint32_t)(sizeof(struct zmesh_mod_desc) + 8U);
 		assert(zmeshd_ir_register_builtin(&ctx, &bad_desc) == ZMESH_ERR_ABI_MISMATCH);

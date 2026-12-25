@@ -589,10 +589,10 @@ void zmeshd_local_hapd_poll(struct zmeshd_local_hapd *lh, uint64_t now_ms)
 
 	if (!lh)
 		return;
-	/* Self-heal client_dir perms in case a config regeneration reset it. */
-	(void)chmod(lh->client_dir, 0755);
 	if (lh->last_scan_ms == 0ULL || now_ms < lh->last_scan_ms ||
 	    now_ms - lh->last_scan_ms >= 5000ULL) {
+		/* Self-heal client_dir perms in case a config regeneration reset it. */
+		(void)chmod(lh->client_dir, 0755);
 		scan_ctrl_dir(lh);
 		lh->last_scan_ms = now_ms;
 	}

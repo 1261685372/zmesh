@@ -5582,6 +5582,7 @@ static bool parse_sha256_hex(const char *s, uint8_t out[32])
 	return true;
 }
 
+ZMESH_NOINLINE
 static void rpc_handle_node_action(struct zmeshd_state *st, const char *req,
 				   char *resp, size_t resp_sz)
 {
@@ -5649,7 +5650,8 @@ static void rpc_handle_node_action(struct zmeshd_state *st, const char *req,
 					   !json_get_int(req, "fw_size", &sz_i) ||
 					   sz_i < 65536 || sz_i > 100663296 ||
 					   !parse_sha256_hex(sha_s, sha) ||
-					   strncmp(url, "http://", 7U) != 0) {
+					   strncmp(url, "http://", 7U) != 0 ||
+					   strlen(url) > 191U) {
 					err_str = "invalid upgrade parameters";
 				} else {
 					struct zmesh_cmdu_writer uw;

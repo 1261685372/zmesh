@@ -391,17 +391,32 @@ function user_disabled_set(uci_z) {
 function clear_user_disabled(uci_z) {
 	const cdir = getenv('ZMESH_UCI_CONFDIR');
 	const uci = uci_z || (cdir ? cursor(cdir) : cursor());
+	let dirty_z = false;
 	if (!uci_z)
 		uci.load('zmesh');
 	if (uci.get('zmesh', 'global', 'user_disabled') != null) {
 		uci.delete('zmesh', 'global', 'user_disabled');
-		if (!uci_z)
-			uci.commit('zmesh');
+		dirty_z = true;
 	}
+	if (uci.get('zmesh', 'global', 'agent_disabled') != null) {
+		uci.delete('zmesh', 'global', 'agent_disabled');
+		dirty_z = true;
+	}
+	if (dirty_z && !uci_z)
+		uci.commit('zmesh');
 	const zu = cdir ? cursor(cdir) : cursor();
-	if (zu.load('zte_mesh') && zu.get('zte_mesh', 'global', 'user_disabled') != null) {
-		zu.delete('zte_mesh', 'global', 'user_disabled');
-		zu.commit('zte_mesh');
+	let dirty_zte = false;
+	if (zu.load('zte_mesh')) {
+		if (zu.get('zte_mesh', 'global', 'user_disabled') != null) {
+			zu.delete('zte_mesh', 'global', 'user_disabled');
+			dirty_zte = true;
+		}
+		if (zu.get('zte_mesh', 'global', 'agent_disabled') != null) {
+			zu.delete('zte_mesh', 'global', 'agent_disabled');
+			dirty_zte = true;
+		}
+		if (dirty_zte)
+			zu.commit('zte_mesh');
 	}
 }
 
@@ -2665,6 +2680,7 @@ const methods = {
 				backhaul: (ast && ast.backhaul) ? ('' + ast.backhaul) : '',
 				uplink_if: (ast && ast.uplink_if) ? ('' + ast.uplink_if) : '',
 				running: agent_running,
+				installed: !!access('/usr/sbin/zmesh-agent'),
 				present: !!ast
 			};
 
@@ -3114,10 +3130,14 @@ const methods = {
 					} else if (nstage == 'flashing') {
 						active = true; ok_v = true; stage_v = 'flashing'; progress_v = 60;
 						message_v = '子节点正在刷写固件并重启（约 120 秒），请勿断电';
+						if (access(FW_UPLOAD_PATH))
+							unlink(FW_UPLOAD_PATH);
 					} else if (nstage == 'error') {
 						active = false; ok_v = false; stage_v = 'error'; progress_v = 0;
 						err_v = ns.message || '子节点固件升级失败';
 						message_v = '';
+						if (access(FW_UPLOAD_PATH))
+							unlink(FW_UPLOAD_PATH);
 					}
 				}
 				const wait_v = +(st.wait_time || 0) + 60;
@@ -3127,6 +3147,8 @@ const methods = {
 					ok_v = false;
 					if (!length(err_v))
 						err_v = '节点固件升级任务超时，请检查节点状态';
+					if (access(FW_UPLOAD_PATH))
+						unlink(FW_UPLOAD_PATH);
 				}
 				return {
 					ok: ok_v,
@@ -3398,7 +3420,9 @@ const methods = {
 					system('/etc/init.d/zmesh-agent stop >/dev/null 2>&1');
 				running = ensure_zmeshd(true, true, ssid);
 			} else {
-				if (prev_role == 'agent' || access('/etc/zmesh-agent-net-backup/network')) {
+				/* Only restore network when agent-net-setup actually took a backup;
+				 * disabling Mesh on a manually configured legacy agent must not re-IP it. */
+				if (access('/etc/zmesh-agent-net-backup/network')) {
 					if (access('/usr/libexec/zmesh/agent-net-restore'))
 						system(`/usr/libexec/zmesh/agent-net-restore --bridge ${shell_quote(bridge)} >/dev/null 2>&1`);
 				}
@@ -4512,13 +4536,17 @@ const methods = {
 				}
 				const token = gen_random_hex16();
 				const rec_path = `/tmp/zmesh_fw_serve_${token}.json`;
-				write_json_file(rec_path, {
+				if (!write_json_file(rec_path, {
 					src: FW_UPLOAD_PATH,
 					size: fw_size,
 					ip: target_ip,
 					sha256: sha,
 					expires: time() + 300
-				});
+				})) {
+					if (access(FW_UPLOAD_PATH))
+						unlink(FW_UPLOAD_PATH);
+					return { ok: false, error: '写入固件临时分发凭证失败（/tmp 空间不足）' };
+				}
 				if (access('/tmp/zmesh_fw_node_status.json'))
 					unlink('/tmp/zmesh_fw_node_status.json');
 				const fw_url = `http://${ctrl_ip}/cgi-bin/zmesh-fw?token=${token}`;
