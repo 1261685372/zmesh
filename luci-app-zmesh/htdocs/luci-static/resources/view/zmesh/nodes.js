@@ -298,7 +298,8 @@ return view.extend({
 	openUpgradeModal: function(node, container) {
 		var self = this;
 		var isTp = (node.proto === 'tplink-easymesh' || node.vendor === 'TP-Link');
-		var isLocal = (node.role === 'master' || node.role === 'controller');
+		var localId = self._localNodeId || '';
+		var isLocal = localId ? (node.node_id === localId) : (node.role === 'master' || node.role === 'controller');
 		var dispName = node.alias || node.hostname || node.node_id;
 		var pollTimer = null;
 		var busy = false;
@@ -535,9 +536,10 @@ return view.extend({
 		var cfg = res[1] || {};
 		var overrides = cfg.overrides || {};
 		var nodes = dash.nodes || [];
+		self._localNodeId = dash.local_node_id || '';
 
 		var cards = nodes.map(function(n) {
-			var isLocal = n.node_id === dash.local_node_id;
+			var isLocal = (dash.local_node_id && n.node_id === dash.local_node_id);
 			var nidKey = String(n.node_id || '').toLowerCase();
 			var dispName = (overrides[nidKey] && overrides[nidKey].alias) || n.alias || n.hostname || n.node_id;
 			var isOem = api.isOemStockProto(n.proto);
@@ -549,7 +551,7 @@ return view.extend({
 			var isFttr = !!(n.fttr_merged || n.is_fttr_onu || n.backhaul_type === 'fttr');
 			var bhTone = !isOnline ? 'muted' : (isFttr ? 'accent' : (n.backhaul_type === 'wired' ? 'ok' : 'purple'));
 			var badges = [
-				isLocal ? api.pill('accent', n.role === 'master' ? _('Wired Controller') : _('Controller')) : api.pill(bhTone, api.backhaulLabel(n.backhaul_type)),
+				isLocal ? api.pill('accent', dash.role === 'master' ? _('Wired Controller') : (dash.role === 'agent' ? _('Agent') : _('Controller'))) : api.pill(bhTone, api.backhaulLabel(n.backhaul_type)),
 				api.pill('muted', api.protoTag(n))
 			];
 			if (isFttr && n.onu_rx_dbm !== undefined && n.onu_rx_dbm !== null) {

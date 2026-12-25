@@ -344,7 +344,7 @@ return view.extend({
 		return E('div', { 'class': 'zmesh-root' }, [
 			disabledHint,
 			(isAgent && cfg.enabled) ? E('div', { 'class': 'zmesh-banner' }, [
-				E('span', {}, _('Currently in Agent mode; wireless settings are synced by the controller. To switch to Controller, change “Node Role” and save.'))
+				E('span', {}, _('Currently in Agent mode; the Wi-Fi values below are delivered by the controller (read-only). To switch to Controller, change “Node Role” and save.'))
 			]) : '',
 			masterHint,
 			E('div', { 'class': 'zmesh-card' }, [

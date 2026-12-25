@@ -267,15 +267,25 @@ start_service() {
 	config_get mod_dir global mod_dir '/usr/lib/zmesh/modules'
 	config_get profile_dir global profile_dir '/usr/share/zmesh/profiles'
 	config_get hook_dir global hook_dir '/usr/libexec/zmesh/hooks.d/roam.d'
+
+	# Role reconciliation: in agent role this daemon must not run at all;
+	# hand over to zmesh-agent (enabled + started) and leave the same AL MAC
+	# to the agent so both never emit 1905 frames at once.
+	if [ "$role" = "agent" ]; then
+		if [ -x /etc/init.d/zmesh-agent ]; then
+			/etc/init.d/zmesh-agent enable >/dev/null 2>&1 || true
+			/etc/init.d/zmesh-agent start >/dev/null 2>&1 || true
+		fi
+		return 0
+	fi
+
 	seed_enroll_file
 	generate_json_config
-	if [ "$role" != "agent" ]; then
-		if [ "$onboard_state" = "configured" ] || [ -n "$psk" ] || [ "$ssid" != "ZMesh" ]; then
-			[ -x /etc/init.d/zmesh-agent ] && /etc/init.d/zmesh-agent stop >/dev/null 2>&1 || true
-		fi
-		if [ -x /usr/libexec/zmesh/sync-local-wifi ]; then
-			/usr/libexec/zmesh/sync-local-wifi >/dev/null 2>&1 || true
-		fi
+	if [ -x /etc/init.d/zmesh-agent ]; then
+		/etc/init.d/zmesh-agent stop >/dev/null 2>&1 || true
+	fi
+	if [ -x /usr/libexec/zmesh/sync-local-wifi ]; then
+		/usr/libexec/zmesh/sync-local-wifi >/dev/null 2>&1 || true
 	fi
 
 	procd_open_instance zmeshd
@@ -320,11 +330,24 @@ reload_service() {
 	fi
 	config_get role global role 'controller'
 	[ "$role" = "auto" ] && role="controller"
+	if [ "$role" = "agent" ]; then
+		if [ -x /etc/init.d/zmesh-agent ]; then
+			/etc/init.d/zmesh-agent enable >/dev/null 2>&1 || true
+			/etc/init.d/zmesh-agent restart >/dev/null 2>&1 || true
+		fi
+		if procd_running zmeshd; then
+			stop
+		fi
+		return 0
+	fi
+	if [ -x /etc/init.d/zmesh-agent ]; then
+		/etc/init.d/zmesh-agent stop >/dev/null 2>&1 || true
+	fi
 	seed_enroll_file
 	generate_json_config
 	if [ -S "$SOCK_PATH" ] && procd_running zmeshd; then
 		procd_send_signal zmeshd '*' HUP 2>/dev/null || true
-		if [ "$role" != "agent" ] && [ -x /usr/libexec/zmesh/sync-local-wifi ]; then
+		if [ -x /usr/libexec/zmesh/sync-local-wifi ]; then
 			/usr/libexec/zmesh/sync-local-wifi >/dev/null 2>&1 || true
 		fi
 		return 0

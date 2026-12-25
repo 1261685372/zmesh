@@ -4058,6 +4058,18 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 		return;
 
 	if (!wsc_m1_admit(st, src_mac, st->wsc_sess.enrollee_mac, &admit_reason)) {
+		/* Tell the agent why its M1 was refused so status.json / LuCI
+		 * can show "open pairing on the controller" instead of only
+		 * configured=false. */
+		struct zmesh_cmdu_writer rw;
+		uint8_t reason = (admit_reason && strcmp(admit_reason, "no_profile") == 0) ? 2U : 1U;
+
+		zmesh_cmdu_init(&rw, txbuf, sizeof(st->tx_frag_buf),
+				ZMESH_CMDU_VENDOR_SPECIFIC, ++st->mid_seq,
+				ZMESH_1905_FLAG_LAST_FRAG);
+		if (zmesh_ext_put_wsc_reject(&rw, reason, st->wps_gate ? 1U : 0U, 0U) == ZMESH_OK &&
+		    zmesh_cmdu_finish(&rw, &txlen) == ZMESH_OK)
+			(void)zmeshd_net_send_l2(&st->net, src_mac, ZMESH_ETH_P_1905, txbuf, txlen);
 		zmesh_wsc_session_clear(&st->wsc_sess);
 		return;
 	}

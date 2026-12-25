@@ -256,6 +256,12 @@ define Package/zmeshd/install
 	$(INSTALL_DATA) ./files/zmeshd.keep $(1)/lib/upgrade/keep.d/zmeshd
 endef
 
+define Package/zmeshd/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || [ ! -x /etc/init.d/zmeshd ] || /etc/init.d/zmeshd enable
+exit 0
+endef
+
 define Package/zmesh-ctl/install
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/zmesh-ctl $(1)/usr/bin/zmesh-ctl

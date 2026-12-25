@@ -415,9 +415,10 @@ return view.extend({
 			]));
 
 		var isOemStock = api.isOemStockProto(node.proto);
+		var isLocalAgent = (node.profile_id === 'local_agent');
 		var isTpStockRe = (node.role === 'agent' && node.proto === 'tplink-easymesh');
-		var isRemovable = (node.role === 'agent');
-		var nodeUrl = (node.role === 'agent' && !isTpStockRe) ? api.formatHostUrl(node.ip, isOemStock ? '/' : '/cgi-bin/luci/') : '';
+		var isRemovable = (node.role === 'agent') && !isLocalAgent;
+		var nodeUrl = (node.role === 'agent' && !isTpStockRe && !isLocalAgent) ? api.formatHostUrl(node.ip, isOemStock ? '/' : '/cgi-bin/luci/') : '';
 		var delBtn = isRemovable ? E('button', {
 			'type': 'button',
 			'class': 'btn cbi-button-negative zmesh-btn zmesh-btn-danger',
@@ -820,6 +821,13 @@ return view.extend({
 								(_('Guest Wi-Fi timer active; auto-off in ~') + Math.ceil(d.guest_remaining_sec / 60) + (' ' + _('min.'))))))
 			]) : '',
 
+			(isAgent && d.agent_status && (d.agent_status.pairing_required || (d.agent_status.last_reject && d.agent_status.last_reject !== ''))) ? E('div', { 'class': 'zmesh-banner zmesh-banner-warn' }, [
+				E('span', {}, [
+					_('Controller rejected this agent (pairing window closed). Open pairing on the controller (Start Pairing / pair start) and retry.'),
+					d.agent_status.last_log ? (' · ' + d.agent_status.last_log) : ''
+				])
+			]) : '',
+
 			(isAgent || isUncfg) ? E('div', { 'class': 'zmesh-banner' }, [
 				E('span', {}, [
 					isAgent ?
@@ -902,8 +910,10 @@ return view.extend({
 						E('div', { 'class': 'zmesh-stat-k' }, _('Primary Wi-Fi (SSID)')),
 						E('div', { 'class': 'zmesh-stat-v' }, [
 							(d.smart_connect === false && d.ssid_5g && d.ssid_5g !== d.ssid) ?
-							((d.ssid || '-') + ' / ' + d.ssid_5g + (d.ssid_5gh ? (' / ' + d.ssid_5gh) : '')) :
-							((d.ssid || '-') + (d.mlo_enable ? ' · MLO' : '') + (d.iot_enabled ? ' + IoT' : '')) ])
+							((d.ssid || '-') + ' / ' + d.ssid_5g + (d.ssid_5gh ? (' / ' + d.ssid_5gh) : '') +
+								(d.ssid_source === 'controller' ? (' · ' + _('from controller')) : '')) :
+							((d.ssid || '-') + ((d.mlo_enable && d.mlo_capable) ? ' · MLO' : '') + (d.iot_enabled ? ' + IoT' : '') +
+								(d.ssid_source === 'controller' ? (' · ' + _('from controller')) : '')) ])
 					]),
 					E('div', { 'class': 'zmesh-stat' }, [
 						E('div', { 'class': 'zmesh-stat-k' }, _('Online Nodes')),

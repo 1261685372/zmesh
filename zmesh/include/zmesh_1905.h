@@ -119,7 +119,8 @@ typedef enum {
 	ZMESH_EXT_SUB_ROAM_FLUSH    = 0x09,
 	ZMESH_EXT_SUB_NEIGHBOR_LIST = 0x0A,
 	ZMESH_EXT_SUB_FT_CONFIG     = 0x0B,
-	ZMESH_EXT_SUB_RADIO_CFG     = 0x0C
+	ZMESH_EXT_SUB_RADIO_CFG     = 0x0C,
+	ZMESH_EXT_SUB_WSC_REJECT    = 0x0D
 } zmesh_ext_subtype_t;
 
 #define ZMESH_EXT_CAP_EASYMESH_R2       (1U << 0)
@@ -352,6 +353,9 @@ zmesh_err_t zmesh_ext_put_roam(struct zmesh_cmdu_writer *w,
 			       const struct zmesh_roam_req_ir *req, uint8_t flags);
 zmesh_err_t zmesh_ext_put_telemetry(struct zmesh_cmdu_writer *w,
 				    const struct zmesh_ext_telemetry_msg *tel, uint8_t flags);
+/* M1 admission rejection notice: payload = [reason (1=pairing_closed, 2=no_profile)][wps_gate] */
+zmesh_err_t zmesh_ext_put_wsc_reject(struct zmesh_cmdu_writer *w,
+				     uint8_t reason, uint8_t wps_gate, uint8_t flags);
 
 const uint8_t *zmesh_ext_find_sub(const struct zmesh_tlv_index *tlvs,
 				  zmesh_ext_subtype_t sub,

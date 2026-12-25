@@ -443,6 +443,16 @@ zmesh_err_t zmesh_ext_put_telemetry(struct zmesh_cmdu_writer *w,
 	return put_ext_tlv(w, ZMESH_EXT_SUB_TELEMETRY, flags, body, (uint16_t)sizeof(body));
 }
 
+zmesh_err_t zmesh_ext_put_wsc_reject(struct zmesh_cmdu_writer *w,
+				     uint8_t reason, uint8_t wps_gate, uint8_t flags)
+{
+	uint8_t body[2];
+
+	body[0] = reason;
+	body[1] = wps_gate ? 1U : 0U;
+	return put_ext_tlv(w, ZMESH_EXT_SUB_WSC_REJECT, flags, body, (uint16_t)sizeof(body));
+}
+
 const uint8_t *zmesh_ext_find_sub(const struct zmesh_tlv_index *tlvs,
 				  zmesh_ext_subtype_t sub,
 				  uint8_t *flags_out, size_t *payload_len_out)
