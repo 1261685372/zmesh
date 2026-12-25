@@ -220,9 +220,9 @@ zmesh_err_t zmesh_ext_put_intent(struct zmesh_cmdu_writer *w,
 				 const struct zmesh_intent_ir *intent, uint8_t flags)
 {
 	/* Fixed part (tx_id 4 + akm/ch2g/ch5g/roam 4) + SSID(1+32) + PSK(1+64)
-	 * + optional per-band section (n_bands + 2 x {band + SSID(1+32) +
-	 * PSK(1+64) + akm}) for split-band credentials. */
-	uint8_t body[8 + 33 + 65 + 1 + 2U * (1 + 33 + 65 + 1)];
+	 * + optional per-band section (n_bands + up to 3 x {band + SSID(1+32) +
+	 * PSK(1+64) + akm}) for split-band credentials (2.4G, 5G, 5GH/6G). */
+	uint8_t body[8 + 33 + 65 + 1 + 3U * (1 + 33 + 65 + 1)];
 	size_t slen, plen;
 	uint8_t rflags = 0U;
 	size_t off = 0U;
@@ -264,29 +264,42 @@ zmesh_err_t zmesh_ext_put_intent(struct zmesh_cmdu_writer *w,
 	 * appended bytes and behave exactly as before; peers on old
 	 * controllers see no section and keep the single-credential path. */
 	if (intent->split_band) {
-		const char *bssid[2];
-		const char *bpass[2];
-		uint8_t  bakm[2];
-		uint8_t  nband = 1U;
+		uint8_t  bbit[3];
+		const char *bssid[3];
+		const char *bpass[3];
+		uint8_t  bakm[3];
+		uint8_t  nband = 0U;
 		uint8_t  bi;
+		bool has_5g = (intent->ssid_5g[0] != '\0' ||
+			       intent->passphrase_5g[0] != '\0' ||
+			       intent->akm_mask_5g != 0U);
+		bool has_5gh = (intent->ssid_5gh[0] != '\0' ||
+				intent->passphrase_5gh[0] != '\0' ||
+				intent->akm_mask_5gh != 0U);
 
-		bssid[0] = intent->ssid;
-		bpass[0] = intent->passphrase;
-		bakm[0]  = intent->akm_mask;
-		if (intent->ssid_5g[0] != '\0') {
-			bssid[1] = intent->ssid_5g;
-			bpass[1] = intent->passphrase_5g;
-			bakm[1]  = intent->akm_mask_5g ? intent->akm_mask_5g : intent->akm_mask;
-			nband = 2U;
-		} else if (intent->ssid_5gh[0] != '\0') {
-			bssid[1] = intent->ssid_5gh;
-			bpass[1] = intent->passphrase_5gh;
-			bakm[1]  = intent->akm_mask_5gh ? intent->akm_mask_5gh : intent->akm_mask;
-			nband = 2U;
+		bbit[nband]  = 0U; /* 2.4G */
+		bssid[nband] = intent->ssid;
+		bpass[nband] = intent->passphrase;
+		bakm[nband]  = intent->akm_mask;
+		nband++;
+
+		if (has_5g) {
+			bbit[nband]  = 1U; /* 5G */
+			bssid[nband] = intent->ssid_5g[0] ? intent->ssid_5g : intent->ssid;
+			bpass[nband] = intent->passphrase_5g[0] ? intent->passphrase_5g : intent->passphrase;
+			bakm[nband]  = intent->akm_mask_5g ? intent->akm_mask_5g : intent->akm_mask;
+			nband++;
+		}
+		if (has_5gh) {
+			bbit[nband]  = 2U; /* 5GH / 6G */
+			bssid[nband] = intent->ssid_5gh[0] ? intent->ssid_5gh : intent->ssid;
+			bpass[nband] = intent->passphrase_5gh[0] ? intent->passphrase_5gh : intent->passphrase;
+			bakm[nband]  = intent->akm_mask_5gh ? intent->akm_mask_5gh : intent->akm_mask;
+			nband++;
 		}
 		body[off++] = nband;
 		for (bi = 0U; bi < nband; ++bi) {
-			body[off++] = bi; /* band_bit: 0=2.4G, 1=5G */
+			body[off++] = bbit[bi]; /* band_bit: 0=2.4G, 1=5G, 2=5GH/6G */
 			slen = strnlen(bssid[bi], 32U);
 			body[off++] = (uint8_t)slen;
 			if (slen > 0U) {
@@ -512,9 +525,62 @@ zmesh_err_t zmesh_ext_parse_intent(const uint8_t *payload, size_t len,
 	plen = payload[off++];
 	if (plen > 64U || off + plen > len)
 		return ZMESH_ERR_PARSE;
-	if (plen > 0U)
+	if (plen > 0U) {
 		memcpy(out->passphrase, payload + off, plen);
+		off += plen;
+	}
 	out->passphrase[plen] = '\0';
+
+	/* Optional per-band credential trailer (ZMesh-Ext v1.3 split-band). */
+	if (off < len) {
+		uint8_t nband = payload[off++];
+		uint8_t bi;
+
+		if (nband == 0U || nband > 3U)
+			return ZMESH_ERR_PARSE;
+		out->split_band = true;
+		for (bi = 0U; bi < nband; ++bi) {
+			uint8_t band_bit, bakm;
+			size_t bslen, bplen;
+			char tmp_ssid[33];
+			char tmp_pass[65];
+
+			if (off + 2U > len)
+				return ZMESH_ERR_PARSE;
+			band_bit = payload[off++];
+			bslen = payload[off++];
+			if (bslen > 32U || off + bslen + 1U > len)
+				return ZMESH_ERR_PARSE;
+			memset(tmp_ssid, 0, sizeof(tmp_ssid));
+			if (bslen > 0U) {
+				memcpy(tmp_ssid, payload + off, bslen);
+				off += bslen;
+			}
+			bplen = payload[off++];
+			if (bplen > 64U || off + bplen + 1U > len)
+				return ZMESH_ERR_PARSE;
+			memset(tmp_pass, 0, sizeof(tmp_pass));
+			if (bplen > 0U) {
+				memcpy(tmp_pass, payload + off, bplen);
+				off += bplen;
+			}
+			bakm = payload[off++];
+
+			if (band_bit == 0U) {
+				memcpy(out->ssid, tmp_ssid, sizeof(out->ssid));
+				memcpy(out->passphrase, tmp_pass, sizeof(out->passphrase));
+				out->akm_mask = bakm;
+			} else if (band_bit == 1U) {
+				memcpy(out->ssid_5g, tmp_ssid, sizeof(out->ssid_5g));
+				memcpy(out->passphrase_5g, tmp_pass, sizeof(out->passphrase_5g));
+				out->akm_mask_5g = bakm;
+			} else if (band_bit == 2U) {
+				memcpy(out->ssid_5gh, tmp_ssid, sizeof(out->ssid_5gh));
+				memcpy(out->passphrase_5gh, tmp_pass, sizeof(out->passphrase_5gh));
+				out->akm_mask_5gh = bakm;
+			}
+		}
+	}
 	return ZMESH_OK;
 }
 
@@ -3005,9 +3071,17 @@ zmesh_err_t zmesh_ext_parse_radio_cfg(const uint8_t *payload, size_t len,
 		memcpy(out->htmode, payload + 4, hlen);
 	out->htmode[hlen] = '\0';
 	off = 4U + (size_t)hlen;
-	if ((out->mask & ZMESH_EXT_RCFG_HAS_POWER) && off < len)
-		out->power_dbm = payload[off++];
-	if ((out->mask & ZMESH_EXT_RCFG_HAS_DISABLED) && off < len)
-		out->disabled = payload[off];
+	if (out->mask & ZMESH_EXT_RCFG_HAS_POWER) {
+		if (off < len)
+			out->power_dbm = payload[off++];
+		else
+			out->mask &= (uint8_t)~ZMESH_EXT_RCFG_HAS_POWER;
+	}
+	if (out->mask & ZMESH_EXT_RCFG_HAS_DISABLED) {
+		if (off < len)
+			out->disabled = payload[off++];
+		else
+			out->mask &= (uint8_t)~ZMESH_EXT_RCFG_HAS_DISABLED;
+	}
 	return ZMESH_OK;
 }

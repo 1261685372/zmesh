@@ -5303,8 +5303,10 @@ static void rpc_handle_node_action(struct zmeshd_state *st, const char *req,
 					act_ir.band = 1U;
 					if (json_get_str(req, "band", sbuf, sizeof(sbuf)))
 						act_ir.band = parse_band_str(sbuf);
-					if (json_get_int(req, "channel", &iv) && iv >= 0 && iv <= 255)
+					if (json_get_int(req, "channel", &iv) && iv >= 0 && iv <= 255) {
 						act_ir.channel = (uint8_t)iv;
+						act_ir.channel_set = true;
+					}
 					(void)json_get_str(req, "htmode", act_ir.htmode,
 							   sizeof(act_ir.htmode));
 					(void)json_get_str(req, "power_level", act_ir.power_level,

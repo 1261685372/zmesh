@@ -68,8 +68,6 @@ static zmesh_err_t zmesh_ext_decode(const struct zmesh_rx_frame *rx,
 	(void)snprintf(ev->node.vendor, sizeof(ev->node.vendor), "ZMesh-Agent");
 	(void)snprintf(ev->node.model, sizeof(ev->node.model), "ZMesh-Ext-v1");
 	(void)snprintf(ev->node.proto_id, sizeof(ev->node.proto_id), "zmesh_ext");
-	ev->node.caps_mask |= (ZMESH_CAP_STEER | ZMESH_CAP_11R_FT |
-			       ZMESH_CAP_RADIO_OVERRIDE | ZMESH_CAP_KICK);
 
 	if (rx->tlvs) {
 		al = zmesh_tlv_find(rx->tlvs, ZMESH_TLV_AL_MAC);
@@ -180,16 +178,19 @@ static zmesh_err_t zmesh_ext_lower_intent(const struct zmesh_node_ir *target,
 
 	zmesh_cmdu_init(&w, tx_out->buf, sizeof(tx_out->buf),
 			ZMESH_CMDU_VENDOR_SPECIFIC, g_ext_mid++, ZMESH_1905_FLAG_LAST_FRAG);
-	(void)zmesh_ext_put_intent(&w, intent, ZMESH_EXT_FLAG_ACK_REQ);
+	if (zmesh_ext_put_intent(&w, intent, ZMESH_EXT_FLAG_ACK_REQ) != ZMESH_OK)
+		return ZMESH_ERR_NOSPC;
 	{
 		struct zmesh_ext_ft_config_msg ftm;
 		memset(&ftm, 0, sizeof(ftm));
 		ftm.enable   = intent->roam_11r;
 		ftm.mdid     = intent->mdid ? intent->mdid : 0x5A4DU;
 		ftm.ft_flags = 0U;
-		(void)zmesh_ext_put_ft_config(&w, &ftm, 0U);
+		if (zmesh_ext_put_ft_config(&w, &ftm, 0U) != ZMESH_OK)
+			return ZMESH_ERR_NOSPC;
 	}
-	(void)zmesh_ext_put_2pc(&w, &tpc, ZMESH_EXT_FLAG_ACK_REQ);
+	if (zmesh_ext_put_2pc(&w, &tpc, ZMESH_EXT_FLAG_ACK_REQ) != ZMESH_OK)
+		return ZMESH_ERR_NOSPC;
 	return zmesh_cmdu_finish(&w, &tx_out->len);
 }
 
@@ -389,8 +390,10 @@ static zmesh_err_t zmesh_ext_exec_action(const struct zmesh_mod_host_api *host,
 			return ZMESH_ERR_INVAL;
 		memset(&rmsg, 0, sizeof(rmsg));
 		rmsg.band_bit = act->band;
-		rmsg.mask     = ZMESH_EXT_RCFG_HAS_CHANNEL;
-		rmsg.channel  = act->channel;
+		if (act->channel_set || act->channel > 0U) {
+			rmsg.mask   |= ZMESH_EXT_RCFG_HAS_CHANNEL;
+			rmsg.channel = act->channel;
+		}
 		if (act->htmode[0]) {
 			size_t hlen = strlen(act->htmode);
 			if (hlen > 15U)
@@ -403,6 +406,8 @@ static zmesh_err_t zmesh_ext_exec_action(const struct zmesh_mod_host_api *host,
 			rmsg.mask         |= ZMESH_EXT_RCFG_HAS_DISABLED;
 			rmsg.disabled      = act->disabled ? 1U : 0U;
 		}
+		if (rmsg.mask == 0U)
+			return ZMESH_ERR_INVAL;
 
 		zmesh_cmdu_init(&w, g_rcfg_tx_buf, sizeof(g_rcfg_tx_buf),
 				ZMESH_CMDU_VENDOR_SPECIFIC, mid, ZMESH_1905_FLAG_LAST_FRAG);
@@ -425,32 +430,26 @@ static zmesh_err_t zmesh_ext_exec_action(const struct zmesh_mod_host_api *host,
 	    act->kind == ZMESH_ACT_UNBLOCK) {
 		static uint8_t g_ac_ctrl_tx_buf[64];
 		uint8_t ac_tlv[16];
-		const uint8_t *bssid = NULL;
+		uint16_t valid_sec = 0U;
 		size_t len = 0U;
 		struct zmesh_cmdu_writer w;
 		uint16_t mid = host->next_mid ? host->next_mid(host->host_ctx) : g_ext_mid++;
-		uint8_t i;
 
 		if (zmesh_mac_is_zero(act->sta_mac))
 			return ZMESH_ERR_INVAL;
-		if (!zmesh_mac_is_zero(act->src_bssid)) {
-			bssid = act->src_bssid;
-		} else {
-			for (i = 0U; i < target->radio_count &&
-				     i < ZMESH_MAX_RADIOS; ++i) {
-				const struct zmesh_radio_ir *rd = &target->radios[i];
-				if (rd->bssid_verified && !zmesh_mac_is_zero(rd->bssid)) {
-					bssid = rd->bssid;
-					break;
-				}
-			}
-		}
 		memset(ac_tlv, 0, sizeof(ac_tlv));
-		if (bssid)
-			memcpy(ac_tlv, bssid, 6U);
+		/* Leave bssid all-zero ("any radio" per spec §3.3) unless
+		 * src_bssid was explicitly provided, so 5G STAs are not
+		 * mis-targeted to radios[0] (typically 2.4G). */
+		if (!zmesh_mac_is_zero(act->src_bssid))
+			memcpy(ac_tlv, act->src_bssid, 6U);
 		ac_tlv[6] = (act->kind == ZMESH_ACT_UNBLOCK) ? 0x01U : 0x00U;
-		ac_tlv[7] = 0x00U; /* valid_sec high byte (0 = agent default) */
-		ac_tlv[8] = 0x00U;
+		if (act->kind == ZMESH_ACT_KICK)
+			valid_sec = act->disassoc_timer > 0U ? act->disassoc_timer : 1U;
+		else if (act->kind == ZMESH_ACT_BLOCK)
+			valid_sec = act->disassoc_timer; /* 0 = agent default (30 s) */
+		ac_tlv[7] = (uint8_t)((valid_sec >> 8) & 0xFFU);
+		ac_tlv[8] = (uint8_t)(valid_sec & 0xFFU);
 		ac_tlv[9] = 0x01U; /* nsta */
 		memcpy(ac_tlv + 10, act->sta_mac, 6U);
 

@@ -206,6 +206,7 @@ struct zmesh_action_ir {
 	zmesh_action_kind_t             kind;
 	uint8_t                         band;            /* 0=2.4G, 1=5G, 2=6G */
 	uint8_t                         channel;         /* 0=auto */
+	bool                            channel_set;     /* true when RPC explicitly carried "channel" */
 	char                            htmode[16];      /* "auto", "HE20", "HE40", "HE80", "HE160" */
 	char                            power_level[16]; /* "high", "middle", "low", "0", "1", "2" */
 	int8_t                          txpower_dbm;
