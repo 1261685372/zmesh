@@ -3962,7 +3962,10 @@ const methods = {
 						return { ok: false, error: '无效的管理用户名' };
 					if (length(pwd) > 127)
 						return { ok: false, error: '管理密码长度不能超过 127 个字符' };
-					if (p.port != null && length(trim('' + p.port)) > 0 && (port < 1 || port > 65535))
+					/* port 0 is the "not applicable" sentinel: the aimesh driver
+					 * uses its own 7788 default and adopt only takes --port when
+					 * the value is > 0. Only reject out-of-range ports. */
+					if (port !== 0 && (port < 1 || port > 65535))
 						return { ok: false, error: '端口号需在 1..65535 之间' };
 					const adopt_args = [ 'adopt', host ];
 					if (length(raw_proto) > 0) {
