@@ -259,6 +259,20 @@ zmesh_err_t zmesh_1905_build_discovery(uint8_t *buf, size_t cap, size_t *out_len
 				       uint16_t mid, const uint8_t al_mac[6],
 				       const uint8_t if_mac[6],
 				       const struct zmesh_ext_caps_msg *opt_ext);
+zmesh_err_t zmesh_1905_put_zte_dev_iden_ext(struct zmesh_cmdu_writer *w,
+					    const uint8_t al_mac[6],
+					    const char *model,
+					    const char *market_sign);
+zmesh_err_t zmesh_1905_append_zte_dev_iden_ext(uint8_t *cmdu_buf, size_t cap,
+					       size_t *len_io,
+					       const uint8_t al_mac[6],
+					       const char *model,
+					       const char *market_sign);
+zmesh_err_t zmesh_1905_append_zte_dev_iden_ext_tlv(uint8_t *tlv_buf, size_t cap,
+						   size_t *tlv_len_io,
+						   const uint8_t al_mac[6],
+						   const char *model,
+						   const char *market_sign);
 zmesh_err_t zmesh_1905_build_topo_resp(uint8_t *buf, size_t cap, size_t *out_len,
 				       uint16_t mid, const uint8_t al_mac[6],
 				       uint8_t map_service,

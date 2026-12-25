@@ -831,6 +831,128 @@ zmesh_err_t zmesh_1905_build_discovery(uint8_t *buf, size_t cap, size_t *out_len
 	return zmesh_cmdu_finish(&w, out_len);
 }
 
+static size_t build_zte_dev_iden_ext_val(uint8_t vbuf[256],
+					 const uint8_t al_mac[6],
+					 const char *model,
+					 const char *market_sign)
+{
+	static const uint8_t zte_oui[3] = { 0x00U, 0x19U, 0xC6U };
+	const char *mdl = (model && model[0]) ? model : "ZMesh";
+	const char *msign = (market_sign && market_sign[0]) ? market_sign : "8000";
+	size_t mlen = strnlen(mdl, 48U);
+	size_t slen = strnlen(msign, 15U);
+	size_t voff = 0U, sub40_hdr, sub40_start;
+
+	memcpy(vbuf, zte_oui, 3U);
+	vbuf[3] = 0x02U;
+	vbuf[4] = 0x00U;
+	vbuf[5] = 0x09U;
+	voff = 6U;
+
+	/* Sub-TLV 0x40 (VendorDevIdenExt) */
+	sub40_hdr = voff;
+	vbuf[voff++] = 0x40U;
+	voff += 2U; /* reserve 2B BE sub-length */
+	sub40_start = voff;
+
+	memset(vbuf + voff, 0, 128U);
+	(void)snprintf((char *)(vbuf + voff), 64U, "ZWRT%02X%02X%02X%02X%02X%02X",
+		       al_mac[0], al_mac[1], al_mac[2],
+		       al_mac[3], al_mac[4], al_mac[5]);
+	voff += 128U;
+
+	vbuf[voff++] = 0x00U; /* str[0]: "" */
+	vbuf[voff++] = (uint8_t)mlen;
+	memcpy(vbuf + voff, mdl, mlen);
+	voff += mlen;
+	vbuf[voff++] = 3U; /* str[2]: "ZTE" */
+	memcpy(vbuf + voff, "ZTE", 3U);
+	voff += 3U;
+	vbuf[voff++] = (uint8_t)slen;
+	memcpy(vbuf + voff, msign, slen);
+	voff += slen;
+	vbuf[voff++] = 0x00U; /* str[4]: "" */
+	put_be32(vbuf + voff, 0x00000080U);
+	voff += 4U;
+
+	put_be16(vbuf + sub40_hdr + 1U, (uint16_t)(voff - sub40_start));
+
+	/* Sub-TLV 0x41 (DeviceVersion) */
+	vbuf[voff++] = 0x41U;
+	put_be16(vbuf + voff, 3U);
+	voff += 2U;
+	vbuf[voff++] = 0x03U;
+	vbuf[voff++] = 0x03U;
+	vbuf[voff++] = 0x03U;
+	return voff;
+}
+
+zmesh_err_t zmesh_1905_put_zte_dev_iden_ext(struct zmesh_cmdu_writer *w,
+					    const uint8_t al_mac[6],
+					    const char *model,
+					    const char *market_sign)
+{
+	uint8_t vbuf[256];
+	size_t vlen;
+
+	if (!w || !al_mac)
+		return ZMESH_ERR_INVAL;
+	vlen = build_zte_dev_iden_ext_val(vbuf, al_mac, model, market_sign);
+	return zmesh_cmdu_put_tlv(w, ZMESH_TLV_VENDOR_SPECIFIC, vbuf, (uint16_t)vlen);
+}
+
+zmesh_err_t zmesh_1905_append_zte_dev_iden_ext_tlv(uint8_t *tlv_buf, size_t cap,
+						   size_t *tlv_len_io,
+						   const uint8_t al_mac[6],
+						   const char *model,
+						   const char *market_sign)
+{
+	uint8_t vbuf[256];
+	size_t vlen, cur;
+
+	if (!tlv_buf || !tlv_len_io || !al_mac)
+		return ZMESH_ERR_INVAL;
+	vlen = build_zte_dev_iden_ext_val(vbuf, al_mac, model, market_sign);
+	cur = *tlv_len_io;
+	if (cur + 3U + vlen > cap)
+		return ZMESH_ERR_NOSPC;
+	tlv_buf[cur] = ZMESH_TLV_VENDOR_SPECIFIC;
+	put_be16(tlv_buf + cur + 1U, (uint16_t)vlen);
+	memcpy(tlv_buf + cur + 3U, vbuf, vlen);
+	*tlv_len_io = cur + 3U + vlen;
+	return ZMESH_OK;
+}
+
+zmesh_err_t zmesh_1905_append_zte_dev_iden_ext(uint8_t *cmdu_buf, size_t cap,
+					       size_t *len_io,
+					       const uint8_t al_mac[6],
+					       const char *model,
+					       const char *market_sign)
+{
+	uint8_t vbuf[256];
+	size_t vlen, cur, insert_at;
+
+	if (!cmdu_buf || !len_io || !al_mac)
+		return ZMESH_ERR_INVAL;
+	cur = *len_io;
+	if (cur < 8U + 3U ||
+	    cmdu_buf[cur - 3U] != 0x00U || cmdu_buf[cur - 2U] != 0x00U ||
+	    cmdu_buf[cur - 1U] != 0x00U)
+		return ZMESH_ERR_INVAL;
+	vlen = build_zte_dev_iden_ext_val(vbuf, al_mac, model, market_sign);
+	if (cur + 3U + vlen > cap)
+		return ZMESH_ERR_NOSPC;
+	insert_at = cur - 3U;
+	cmdu_buf[insert_at] = ZMESH_TLV_VENDOR_SPECIFIC;
+	put_be16(cmdu_buf + insert_at + 1U, (uint16_t)vlen);
+	memcpy(cmdu_buf + insert_at + 3U, vbuf, vlen);
+	cmdu_buf[insert_at + 3U + vlen]     = 0x00U;
+	cmdu_buf[insert_at + 3U + vlen + 1U] = 0x00U;
+	cmdu_buf[insert_at + 3U + vlen + 2U] = 0x00U;
+	*len_io = cur + 3U + vlen;
+	return ZMESH_OK;
+}
+
 zmesh_err_t zmesh_1905_build_topo_query(uint8_t *buf, size_t cap, size_t *out_len,
 					uint16_t mid)
 {
@@ -924,6 +1046,17 @@ static bool zte_ruid_band(const uint8_t ruid[6], uint8_t *band)
 	return false;
 }
 
+/* Band priority: 0=unset, 1=0x85 single-band cap, 2=0x03 mtype, 3=oper channel, 4=0x8F/MAP RUID */
+static void radio_set_band(struct zmesh_radio_ir *r, uint8_t band, uint8_t src)
+{
+	if (!r || band > 2U)
+		return;
+	if (src >= r->band_src) {
+		r->band = band;
+		r->band_src = src;
+	}
+}
+
 void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 				  struct zmesh_node_ir *node)
 {
@@ -952,7 +1085,7 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 					uint8_t ruid_band = 0U;
 					r->present = true;
 					if (zte_ruid_band(ruid, &ruid_band))
-						r->band = ruid_band;
+						radio_set_band(r, ruid_band, 4U);
 				}
 				for (bi = 0U; bi < nbss && pos + 7U <= t->len; ++bi) {
 					const uint8_t *bssid = t->val + pos;
@@ -1015,20 +1148,21 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 				if (pos + mlen > t->len)
 					break;
 				if (mtype >= 0x0100U && mtype <= 0x010FU) {
-					uint8_t det_band = 1U;
-					bool band_known = true;
+					uint8_t det_band = 0U;
+					uint8_t det_src = 0U;
 					uint8_t det_ch = 0U;
 					uint16_t det_bw = 0U;
 					struct zmesh_radio_ir *r = NULL;
 					uint8_t ri;
 
-					if (mtype <= 0x0101U || mtype == 0x0103U)
+					if (mtype <= 0x0101U || mtype == 0x0103U) {
 						det_band = 0U;
-					else if (mtype == 0x0102U || mtype == 0x0104U ||
-						 mtype == 0x0105U)
+						det_src = 2U;
+					} else if (mtype == 0x0102U || mtype == 0x0104U ||
+						   mtype == 0x0105U) {
 						det_band = 1U;
-					else /* 802.11ax and newer run on any band */
-						band_known = false;
+						det_src = 2U;
+					}
 					if (mlen >= 10U) {
 						uint8_t bw_code = t->val[pos + 7U];
 						det_ch = t->val[pos + 8U];
@@ -1037,9 +1171,9 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 						else if (bw_code == 2U) det_bw = 80U;
 						else if (bw_code == 3U || bw_code == 4U) det_bw = 160U;
 						else if (bw_code >= 5U) det_bw = 320U;
-						if (det_ch > 0U && det_band != 2U) {
+						if (det_ch > 0U) {
 							det_band = (det_ch <= 14U) ? 0U : 1U;
-							band_known = true;
+							det_src = 3U;
 						}
 					}
 					/* Match canonical RUID (exact or LAA/multi-VAP base MAC) */
@@ -1060,10 +1194,13 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 						}
 					}
 					if (!r && !has_oper_bss) {
-						for (ri = 0U; ri < node->radio_count && ri < ZMESH_MAX_RADIOS; ++ri) {
-							if (node->radios[ri].band == det_band) {
-								r = &node->radios[ri];
-								break;
+						if (det_src > 0U) {
+							for (ri = 0U; ri < node->radio_count && ri < ZMESH_MAX_RADIOS; ++ri) {
+								if (node->radios[ri].band_src > 0U &&
+								    node->radios[ri].band == det_band) {
+									r = &node->radios[ri];
+									break;
+								}
 							}
 						}
 						if (!r)
@@ -1073,9 +1210,9 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 						uint8_t ruid_band = 0U;
 						r->present = true;
 						if (zte_ruid_band(r->ruid, &ruid_band))
-							r->band = ruid_band;
-						else if (band_known || r->band == 0U)
-							r->band = det_band;
+							radio_set_band(r, ruid_band, 4U);
+						else if (det_src > 0U)
+							radio_set_band(r, det_band, det_src);
 						if (mlen >= 10U) {
 							if (zmesh_mac_is_zero(r->bssid) &&
 							    (t->val[pos + 6U] & 0xF0U) == 0U &&
@@ -1108,7 +1245,7 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 					uint8_t ruid_band = 0U;
 					r->present = true;
 					if (zte_ruid_band(ruid, &ruid_band))
-						r->band = ruid_band;
+						radio_set_band(r, ruid_band, 4U);
 				}
 				for (bi = 0U; bi < nbss && pos + 7U <= t->len; ++bi) {
 					const uint8_t *bssid = t->val + pos;
@@ -1144,7 +1281,12 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 				bool has_2g = false, has_5g = false, has_6g = false;
 				uint16_t max_bw = 0U;
 
+				uint8_t ruid_band = 0U;
+				int nbands;
+
 				r->present = true;
+				if (zte_ruid_band(r->ruid, &ruid_band))
+					radio_set_band(r, ruid_band, 4U);
 				for (oi = 0U; oi < noc && pos + 3U <= t->len; ++oi) {
 					uint8_t oc = t->val[pos];
 					int8_t txp = (int8_t)t->val[pos + 1U];
@@ -1165,12 +1307,15 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 						r->txpower = txp;
 					pos += nno;
 				}
-				if (has_6g)
-					r->band = 2U;
-				else if (has_5g)
-					r->band = 1U;
-				else if (has_2g)
-					r->band = 0U;
+				nbands = (has_2g ? 1 : 0) + (has_5g ? 1 : 0) + (has_6g ? 1 : 0);
+				if (nbands == 1) {
+					if (has_6g)
+						radio_set_band(r, 2U, 1U);
+					else if (has_5g)
+						radio_set_band(r, 1U, 1U);
+					else if (has_2g)
+						radio_set_band(r, 0U, 1U);
+				}
 				if (r->bw_mhz == 0U && max_bw > 0U)
 					r->bw_mhz = max_bw;
 				if (!r->htmode[0] && r->bw_mhz > 0U)
@@ -1184,21 +1329,31 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 				size_t pos = 7U;
 				uint8_t oi;
 				uint16_t best_bw = 0U;
+				bool band_locked = false;
 
 				r->present = true;
 				for (oi = 0U; oi < noc && pos + 2U <= t->len; ++oi) {
 					uint8_t oc = t->val[pos];
 					uint8_t ch = t->val[pos + 1U];
 					uint16_t bw = opclass_to_bw_mhz(oc);
+					uint8_t oc_band = 0xFFU;
 					pos += 2U;
 					if (oc >= 131U && oc <= 137U)
-						r->band = 2U;
+						oc_band = 2U;
 					else if (oc >= 115U && oc <= 130U)
-						r->band = 1U;
+						oc_band = 1U;
 					else if (oc >= 81U && oc <= 84U)
-						r->band = 0U;
-					if (ch > 0U && r->channel == 0U)
+						oc_band = 0U;
+					if (ch > 0U && r->channel == 0U) {
 						r->channel = ch;
+						if (oc_band <= 2U) {
+							radio_set_band(r, oc_band, 4U);
+							band_locked = true;
+						}
+					} else if (!band_locked && oc_band <= 2U) {
+						radio_set_band(r, oc_band, 4U);
+						band_locked = true;
+					}
 					if (bw > best_bw)
 						best_bw = bw;
 				}
@@ -1223,16 +1378,18 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 		}
 	}
 
-	/* Ensure every discovered radio has consistent bw_mhz & htmode */
+	/* Reconcile band with operating channel; do not fabricate bw_mhz when unreported */
 	for (ri = 0U; ri < node->radio_count && ri < ZMESH_MAX_RADIOS; ++ri) {
 		struct zmesh_radio_ir *r = &node->radios[ri];
 		if (!r->present)
 			continue;
-		if (r->band == 0U && r->channel > 14U)
-			r->band = 1U;
-		if (r->bw_mhz == 0U)
-			r->bw_mhz = (r->band == 0U) ? 20U : 80U;
-		if (!r->htmode[0])
+		if (r->channel > 14U && r->band == 0U)
+			radio_set_band(r, 1U, 3U);
+		else if (r->channel >= 1U && r->channel <= 14U) {
+			if (r->band == 1U || (r->band == 2U && r->band_src < 4U) || r->band_src == 0U)
+				radio_set_band(r, 0U, 3U);
+		}
+		if (!r->htmode[0] && r->bw_mhz > 0U)
 			fill_radio_htmode(r, 0U);
 	}
 }
@@ -1725,15 +1882,20 @@ static zmesh_err_t wsc_build_m2_attrs(struct zmesh_wsc_session *sess,
 		uint8_t eff_akm = intent->akm_mask;
 
 		if (intent->split_band) {
-			if (sess->peer_rf_bands == 0x04U && intent->ssid_5gh[0]) {
-				eff_ssid = intent->ssid_5gh;
+			if (sess->peer_rf_bands == 0x04U &&
+			    (intent->ssid_5gh[0] || intent->passphrase_5gh[0] ||
+			     intent->akm_mask_5gh != 0U)) {
+				if (intent->ssid_5gh[0])
+					eff_ssid = intent->ssid_5gh;
 				if (intent->passphrase_5gh[0])
 					eff_pass = intent->passphrase_5gh;
 				if (intent->akm_mask_5gh != 0U)
 					eff_akm = intent->akm_mask_5gh;
 			} else if ((sess->peer_rf_bands == 0x02U || sess->peer_rf_bands == 0x04U) &&
-				   intent->ssid_5g[0]) {
-				eff_ssid = intent->ssid_5g;
+				   (intent->ssid_5g[0] || intent->passphrase_5g[0] ||
+				    intent->akm_mask_5g != 0U)) {
+				if (intent->ssid_5g[0])
+					eff_ssid = intent->ssid_5g;
 				if (intent->passphrase_5g[0])
 					eff_pass = intent->passphrase_5g;
 				if (intent->akm_mask_5g != 0U)

@@ -21,22 +21,26 @@ generate_json_config() {
 	local roam_hysteresis roam_cooldown roam_auto_steer roam_force fast_roam_offload
 	local wps_gate_1905 fttr_auto_enroll
 	local ssid_5g psk_5g enc_5g ssid_5gh psk_5gh enc_5gh
-	local essid_suffix hidden wifi5_compat beacon_interval zte_acd
+	local essid_suffix hidden wifi5_compat beacon_interval zte_acd zte_acd_def
+	local arch_mode market_sign
 	local guest_enabled guest_ssid guest_key iot_enabled iot_ssid iot_key acl_mode
 
 	config_get role global role 'controller'
+	[ "$role" = "auto" ] && role="controller"
+	config_get arch_mode global arch_mode 'zmesh_hybrid'
+	config_get market_sign global market_sign '8000'
 	config_get bridge global bridge 'br-lan'
 	config_get ssid global ssid 'ZMesh'
 	config_get psk global passphrase ''
 	[ -z "$psk" ] && config_get psk global key ''
 	config_get enc global encryption 'sae-mixed'
 	config_get ssid_5g global ssid_5g ''
-	config_get psk_5g global passphrase_5g ''
-	[ -z "$psk_5g" ] && config_get psk_5g global key_5g ''
+	config_get psk_5g global key_5g ''
+	[ -z "$psk_5g" ] && config_get psk_5g global passphrase_5g ''
 	config_get enc_5g global encryption_5g ''
 	config_get ssid_5gh global ssid_5gh ''
-	config_get psk_5gh global passphrase_5gh ''
-	[ -z "$psk_5gh" ] && config_get psk_5gh global key_5gh ''
+	config_get psk_5gh global key_5gh ''
+	[ -z "$psk_5gh" ] && config_get psk_5gh global passphrase_5gh ''
 	config_get enc_5gh global encryption_5gh ''
 	config_get ubus_pass global ubus_pass ''
 	config_get mod_dir global mod_dir '/usr/lib/zmesh/modules'
@@ -68,7 +72,9 @@ generate_json_config() {
 	config_get_bool hidden global hidden 0
 	config_get_bool wifi5_compat global wifi5_compat 0
 	# Stock ZTE agents: M2 Manufacturer = theirs, so they run ACD queries
-	config_get_bool zte_acd global zte_acd 0
+	zte_acd_def=1
+	[ "$arch_mode" = "easymesh_std" ] && zte_acd_def=0
+	config_get_bool zte_acd global zte_acd "$zte_acd_def"
 	config_get beacon_interval global beacon_interval '100'
 	case "$beacon_interval" in ''|*[!0-9]*) beacon_interval=100 ;; esac
 	config_get_bool guest_enabled global guest_enabled 0
@@ -135,6 +141,8 @@ generate_json_config() {
 		cat > "${CONF_JSON}.tmp.$$" <<EOF
 {
   "role": "$(json_escape "$role")",
+  "arch_mode": "$(json_escape "$arch_mode")",
+  "market_sign": "$(json_escape "$market_sign")",
   "bridge": "$(json_escape "$bridge")",
   "ssid": "$(json_escape "$ssid")",
   "passphrase": "$(json_escape "$psk")",
@@ -246,6 +254,7 @@ start_service() {
 	[ "$(uci -q get prplmesh.config.enabled 2>/dev/null || echo 0)" = "1" ] && return 0
 
 	config_get role global role 'controller'
+	[ "$role" = "auto" ] && role="controller"
 	config_get onboard_state global onboard_state 'standalone'
 	config_get bridge global bridge 'br-lan'
 	config_get ssid global ssid 'ZMesh'
@@ -310,6 +319,7 @@ reload_service() {
 		return 0
 	fi
 	config_get role global role 'controller'
+	[ "$role" = "auto" ] && role="controller"
 	seed_enroll_file
 	generate_json_config
 	if [ -S "$SOCK_PATH" ] && procd_running zmeshd; then

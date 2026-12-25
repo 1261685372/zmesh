@@ -99,6 +99,7 @@ struct zmesh_radio_ir {
 	uint8_t         bssid[6];
 	bool            bssid_verified; /* FG-ZRM-10: true only when verified unicast AP MAC */
 	uint8_t         band;           /* 0=2.4G, 1=5G, 2=6G */
+	uint8_t         band_src;       /* 0=unset, 1=0x85 single-band cap, 2=0x03 mtype, 3=channel, 4=0x8F/MAP RUID */
 	uint8_t         channel;
 	uint16_t        bw_mhz;
 	uint8_t         max_nss;

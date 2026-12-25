@@ -150,6 +150,9 @@ struct zmeshd_state {
 	char                       profile_dir[160];
 	char                       hook_dir[160];
 	char                       bridge[32];
+	char                       arch_mode[32];
+	char                       market_sign[16];
+	char                       local_model[49];
 	char                       local_ip[46];
 	char                       default_user[32];
 	char                       default_pass[65];
@@ -619,11 +622,16 @@ static bool load_json_config(struct zmeshd_state *st, const char *conf_path)
 	if (json_get_str(buf, "role", s, sizeof(s)) && s[0]) {
 		if (strcmp(s, "agent") == 0)
 			st->role = ZMESH_ROLE_AGENT;
-		else if (strcmp(s, "auto") == 0)
-			st->role = ZMESH_ROLE_AUTO;
-		else
+		else {
+			if (strcmp(s, "auto") == 0)
+				fprintf(stderr, "zmeshd: role='auto' is deprecated; defaulting to controller\n");
 			st->role = ZMESH_ROLE_CONTROLLER;
+		}
 	}
+	if (json_get_str(buf, "arch_mode", s, sizeof(s)) && s[0])
+		(void)snprintf(st->arch_mode, sizeof(st->arch_mode), "%.31s", s);
+	if (json_get_str(buf, "market_sign", s, sizeof(s)) && s[0])
+		(void)snprintf(st->market_sign, sizeof(st->market_sign), "%.15s", s);
 	if (json_get_str(buf, "bridge", s, sizeof(s)) && s[0])
 		(void)snprintf(st->bridge, sizeof(st->bridge), "%.31s", s);
 	if (json_get_str(buf, "ssid", s, sizeof(s)) && s[0])
@@ -803,14 +811,44 @@ static size_t decode_hex(const char *hex, uint8_t *out, size_t out_cap)
 	return n;
 }
 
+static int find_node_idx(const struct zmeshd_state *st, const uint8_t al_mac[6]);
+
+static bool zte_dev_iden_allowed(const struct zmeshd_state *st,
+				 const uint8_t *peer_mac)
+{
+	int idx;
+
+	if (!st || strcmp(st->arch_mode, "easymesh_std") == 0)
+		return false;
+	if (!zmeshd_ir_find_module(&st->ir, "zte_oem"))
+		return false;
+	if (!peer_mac)
+		return true;
+	idx = find_node_idx(st, peer_mac);
+	if (idx >= 0) {
+		const char *pid = st->nodes[idx].proto_id;
+		if (strcmp(pid, "tplink_tpds") == 0 ||
+		    strcmp(pid, "aimesh") == 0 ||
+		    strcmp(pid, "zml2") == 0 ||
+		    strcmp(pid, "zmesh_ext") == 0)
+			return false;
+	}
+	return true;
+}
+
 static void send_topo_query_to(struct zmeshd_state *st, const uint8_t dst_mac[6])
 {
-	uint8_t buf[128];
+	uint8_t buf[384];
 	size_t len = 0U;
 
 	if (!st || !st->net.l2_active || !dst_mac)
 		return;
 	if (zmesh_1905_build_topo_query(buf, sizeof(buf), &len, ++st->mid_seq) == ZMESH_OK) {
+		if (zte_dev_iden_allowed(st, dst_mac))
+			(void)zmesh_1905_append_zte_dev_iden_ext(buf, sizeof(buf), &len,
+								 st->net.local_mac,
+								 st->local_model,
+								 st->market_sign);
 		(void)zmeshd_net_send_l2(&st->net, dst_mac, ZMESH_ETH_P_1905, buf, len);
 	}
 }
@@ -1161,14 +1199,28 @@ static int upsert_node_idx(struct zmeshd_state *st,
 				if (!dr && dst->radio_count < ZMESH_MAX_RADIOS) {
 					dr = &dst->radios[dst->radio_count++];
 					*dr = *sr;
-					if (dr->band == 0U && dr->channel > 14U)
+					if (dr->channel > 14U && dr->band == 0U) {
 						dr->band = 1U;
+						if (dr->band_src < 3U)
+							dr->band_src = 3U;
+					} else if (dr->channel >= 1U && dr->channel <= 14U &&
+						   (dr->band == 1U ||
+						    (dr->band == 2U && dr->band_src < 4U))) {
+						dr->band = 0U;
+						if (dr->band_src < 3U)
+							dr->band_src = 3U;
+					}
 					continue;
 				}
 				if (dr) {
 					dr->present = true;
-					if (sr->band != 0U || dr->channel <= 14U)
+					if (sr->band_src > 0U && sr->band_src >= dr->band_src) {
 						dr->band = sr->band;
+						dr->band_src = sr->band_src;
+					} else if (dr->band_src == 0U && sr->band_src == 0U &&
+						   (sr->band != 0U || dr->channel <= 14U)) {
+						dr->band = sr->band;
+					}
 					if (!zmesh_mac_is_zero(sr->ruid))
 						memcpy(dr->ruid, sr->ruid, 6U);
 					if (!zmesh_mac_is_zero(sr->bssid)) {
@@ -1178,8 +1230,17 @@ static int upsert_node_idx(struct zmeshd_state *st,
 					}
 					if (sr->channel > 0U)
 						dr->channel = sr->channel;
-					if (dr->band == 0U && dr->channel > 14U)
+					if (dr->channel > 14U && dr->band == 0U) {
 						dr->band = 1U;
+						if (dr->band_src < 3U)
+							dr->band_src = 3U;
+					} else if (dr->channel >= 1U && dr->channel <= 14U &&
+						   (dr->band == 1U ||
+						    (dr->band == 2U && dr->band_src < 4U))) {
+						dr->band = 0U;
+						if (dr->band_src < 3U)
+							dr->band_src = 3U;
+					}
 					if (sr->bw_mhz > 0U)
 						dr->bw_mhz = sr->bw_mhz;
 					if (sr->htmode[0])
@@ -3467,6 +3528,11 @@ static void send_periodic_discovery(struct zmeshd_state *st)
 	if (zmesh_1905_build_discovery(buf, sizeof(buf), &len, ++st->mid_seq,
 				       st->net.local_mac, st->net.local_mac,
 				       has_ext ? &ext : NULL) == ZMESH_OK) {
+		if (zte_dev_iden_allowed(st, NULL))
+			(void)zmesh_1905_append_zte_dev_iden_ext(buf, sizeof(buf), &len,
+								 st->net.local_mac,
+								 st->local_model,
+								 st->market_sign);
 		(void)zmeshd_net_send_l2(&st->net, ZMESH_1905_MCAST_MAC,
 					 ZMESH_ETH_P_1905, buf, len);
 	}
@@ -3907,7 +3973,8 @@ static bool wsc_m2_split(const struct zmeshd_state *st, const struct zmesh_tlv_i
 
 	if (bands == 0U)
 		bands = 0x03U;
-	if (!cfg->split_band || !cfg->ssid_5g[0] ||
+	if (!cfg->split_band ||
+	    (!cfg->ssid_5g[0] && !cfg->passphrase_5g[0] && cfg->akm_mask_5g == 0U) ||
 	    (bands & 0x01U) == 0U || (bands & 0x06U) == 0U)
 		return false;
 	p = zmesh_ext_find_sub(tlvs, ZMESH_EXT_SUB_CAPS, NULL, &plen);
@@ -3918,7 +3985,8 @@ static bool wsc_m2_split(const struct zmeshd_state *st, const struct zmesh_tlv_i
 	in[0] = *cfg;
 	in[0].split_band = false;
 	in[1] = in[0];
-	(void)snprintf(in[1].ssid, sizeof(in[1].ssid), "%s", cfg->ssid_5g);
+	if (cfg->ssid_5g[0])
+		(void)snprintf(in[1].ssid, sizeof(in[1].ssid), "%s", cfg->ssid_5g);
 	if (cfg->passphrase_5g[0])
 		(void)snprintf(in[1].passphrase, sizeof(in[1].passphrase), "%s",
 			       cfg->passphrase_5g);
@@ -4213,6 +4281,11 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 			if (zmesh_1905_build_autocfg_resp(txbuf, sizeof(st->tx_frag_buf), &txlen,
 							  hdr.mid, band,
 							  has_ext ? &ext : NULL) == ZMESH_OK) {
+				if (zte_dev_iden_allowed(st, src_mac))
+					(void)zmesh_1905_append_zte_dev_iden_ext(
+						txbuf, sizeof(st->tx_frag_buf), &txlen,
+						st->net.local_mac, st->local_model,
+						st->market_sign);
 				(void)zmeshd_net_send_l2(&st->net, src_mac, ZMESH_ETH_P_1905,
 							 txbuf, txlen);
 			}
@@ -4227,6 +4300,11 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 					st->local_hapd.radios, st->local_hapd.radio_count,
 					st->local_hapd.clients, st->local_hapd.client_count,
 					has_ext ? &ext : NULL) == ZMESH_OK) {
+				if (zte_dev_iden_allowed(st, src_mac))
+					(void)zmesh_1905_append_zte_dev_iden_ext_tlv(
+						st->topo_resp_tlvs, sizeof(st->topo_resp_tlvs),
+						&txlen, st->net.local_mac, st->local_model,
+						st->market_sign);
 				(void)host_send_cmdu_frag(st, src_mac, ZMESH_CMDU_TOPO_RESPONSE,
 							  hdr.mid, 0U, st->topo_resp_tlvs, txlen);
 			}
@@ -4239,6 +4317,8 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 	}
 	return rc;
 }
+
+static bool node_may_get_profile(const struct zmeshd_state *st, const struct zmesh_node_ir *nd);
 
 static const char *backhaul_name(zmesh_backhaul_tier_t b)
 {
@@ -4335,7 +4415,7 @@ static size_t format_nodes_json(const struct zmeshd_state *st, char *out, size_t
 			     "\"hw_ver\":\"%s\",\"eth_layout\":\"%s\",\"role\":\"%s\","
 			     "\"backhaul_type\":\"%s\",\"hops\":%u,\"link_rssi_dbm\":%d,"
 			     "\"link_tx_mbps\":%u,\"link_rx_mbps\":%u,\"light_state\":%d,"
-			     "\"encrypted_ready\":%s,\"need_re_pair\":%s,\"tx_status\":\"%s\","
+			     "\"encrypted_ready\":%s,\"need_re_pair\":%s,\"admitted\":%s,\"tx_status\":\"%s\","
 			     "\"ssh_managed\":%s,\"online\":%s,\"rx_packets\":%u,"
 			     "\"last_seen_ms\":%llu,"
 			     "\"capabilities\":{\"led\":%s,\"locate\":%s,\"reboot\":%s,"
@@ -4353,6 +4433,7 @@ static size_t format_nodes_json(const struct zmeshd_state *st, char *out, size_t
 			     (int)nd->light_state,
 			     nd->encrypted_ready ? "true" : "false",
 			     nd->need_re_pair ? "true" : "false",
+			     node_may_get_profile(st, nd) ? "true" : "false",
 			     etxst,
 			     nd->ssh_managed ? "true" : "false",
 			     nd->online ? "true" : "false",
@@ -4723,6 +4804,7 @@ static void rpc_handle_reload(struct zmeshd_state *st, char *resp, size_t resp_s
 	int loaded_profs = zmeshd_ir_scan_profile_dir(&st->ir, st->profile_dir);
 	const char *m11r;
 
+	st->intent.tx_id++;
 #ifndef ZMESH_NO_WSC
 	renew_profile_loaded(st);
 #endif
@@ -4747,9 +4829,9 @@ static void rpc_handle_reload(struct zmeshd_state *st, char *resp, size_t resp_s
  * unbound it, and a 1905 agent only once the WSC gate admits it, the same as
  * for its M1. tplink_tpds, owrt_ubus and aimesh nodes are adopted on their own.
  */
-static bool node_may_get_profile(struct zmeshd_state *st, const struct zmesh_node_ir *nd)
+static bool node_may_get_profile(const struct zmeshd_state *st, const struct zmesh_node_ir *nd)
 {
-	if (host_is_node_unbound(st, nd->al_mac))
+	if (host_is_node_unbound((void *)st, nd->al_mac))
 		return false;
 	if (strcmp(nd->proto_id, "tplink_tpds") == 0 ||
 	    strcmp(nd->proto_id, "owrt_ubus") == 0 ||
@@ -4757,7 +4839,7 @@ static bool node_may_get_profile(struct zmeshd_state *st, const struct zmesh_nod
 	    strcmp(nd->proto_id, "zml2") == 0)
 		return true;
 #ifndef ZMESH_NO_WSC
-	return host_peer_admitted(st, nd->al_mac);
+	return host_peer_admitted((void *)st, nd->al_mac);
 #else
 	return true;
 #endif
@@ -5623,6 +5705,24 @@ static struct zmeshd_state *zmeshd_state_alloc(void)
 	(void)snprintf(st->hook_dir, sizeof(st->hook_dir), "%s", ZMESH_DEFAULT_HOOK_DIR);
 	(void)snprintf(st->bridge, sizeof(st->bridge), "br-lan");
 	(void)snprintf(st->default_user, sizeof(st->default_user), "root");
+	(void)snprintf(st->arch_mode, sizeof(st->arch_mode), "zmesh_hybrid");
+	(void)snprintf(st->market_sign, sizeof(st->market_sign), "8000");
+	(void)snprintf(st->local_model, sizeof(st->local_model), "ZMesh");
+	{
+		FILE *mfp = fopen("/tmp/sysinfo/model", "r");
+		if (mfp) {
+			if (fgets(st->local_model, sizeof(st->local_model), mfp)) {
+				size_t ml = strlen(st->local_model);
+				while (ml > 0U && (st->local_model[ml - 1U] == '\n' ||
+						   st->local_model[ml - 1U] == '\r' ||
+						   st->local_model[ml - 1U] == ' '))
+					st->local_model[--ml] = '\0';
+				if (ml == 0U)
+					(void)snprintf(st->local_model, sizeof(st->local_model), "ZMesh");
+			}
+			(void)fclose(mfp);
+		}
+	}
 	(void)snprintf(st->ft_block_reason, sizeof(st->ft_block_reason), "none");
 	st->wps_gate = true;
 	{
@@ -5734,10 +5834,11 @@ int main(int argc, char **argv)
 			const char *r = argv[++i];
 			if (strcmp(r, "agent") == 0)
 				st->role = ZMESH_ROLE_AGENT;
-			else if (strcmp(r, "auto") == 0)
-				st->role = ZMESH_ROLE_AUTO;
-			else
+			else {
+				if (strcmp(r, "auto") == 0)
+					fprintf(stderr, "zmeshd: --role auto is deprecated; defaulting to controller\n");
 				st->role = ZMESH_ROLE_CONTROLLER;
+			}
 		} else if (strcmp(argv[i], "--dump-modules") == 0)
 			dump_only = true;
 		else {
@@ -5808,10 +5909,30 @@ int main(int argc, char **argv)
 		if (g_reload) {
 			g_reload = 0;
 			(void)load_json_config(st, st->conf_path);
+			st->intent.tx_id++;
+			zmeshd_reconcile_ft_state(st, zmesh_mono_ms());
 #ifndef ZMESH_NO_WSC
 			enrolled_load(st);
 			renew_profile_loaded(st);
 #endif
+			if (st->role == ZMESH_ROLE_CONTROLLER && profile_is_set(st)) {
+				size_t ni;
+				struct zmesh_tx_frame tx;
+				(void)broadcast_autocfg_renew(st);
+				for (ni = 0U; ni < st->node_count; ++ni) {
+					if (!node_may_get_profile(st, &st->nodes[ni]))
+						continue;
+					if (zmeshd_ir_lower_intent(&st->ir, &st->nodes[ni],
+								   &st->intent, &tx) == ZMESH_OK &&
+					    tx.len > 0U) {
+						(void)zmeshd_net_send_l2(&st->net, tx.dst_mac,
+									 tx.ethertype, tx.buf, tx.len);
+						(void)snprintf(st->nodes[ni].tx_status,
+							       sizeof(st->nodes[ni].tx_status),
+							       "syncing");
+					}
+				}
+			}
 		}
 
 		idx_ipc = (int)nfds;

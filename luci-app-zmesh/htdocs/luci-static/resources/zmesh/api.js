@@ -1036,10 +1036,10 @@ function renderClientBandPills(c) {
 	} else if (c.conn_type === 'lan') {
 		out.push(pill('muted', (_('LAN · via') + ' ') + (c.ifname || 'br-lan')));
 	} else {
-		var b = c.band || '5G';
-		var tone = (b === 'MLO' || b === '6G') ? 'purple' : ((b === '2.4G') ? 'cyan' : 'accent');
+		var b = c.band || '';
+		var tone = !b ? 'muted' : ((b === 'MLO' || b === '6G') ? 'purple' : ((b === '2.4G') ? 'cyan' : 'accent'));
 		var gen = (c.wifi_gen >= 4 && c.wifi_gen <= 7) ? (' · Wi-Fi ' + c.wifi_gen) : '';
-		out.push(pill(tone, (b || 'Wi-Fi') + gen));
+		out.push(pill(tone, (b || _('Unknown')) + gen));
 		if (c.vap_role === 'guest')
 			out.push(pill('warn', _('Guest')));
 		else if (c.vap_role === 'iot')

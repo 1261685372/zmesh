@@ -594,12 +594,12 @@ return view.extend({
 				var isWired = (c.conn_type === 'wired' || c.conn_type === 'lan');
 				var isGuestIot = (c.vap_role === 'guest' || c.vap_role === 'iot');
 				var is2g = (!isWired && c.band === '2.4G');
-				var is5gMlo = (!isWired && !is2g);
+				var is5gMlo = (!isWired && (c.band === '5G' || c.band === '6G' || c.band === 'MLO' || !!c.is_mlo));
 				if (isWired)
 					cntWired++;
 				else if (is2g)
 					cnt2g++;
-				else
+				else if (is5gMlo)
 					cnt5g++;
 				if (isGuestIot)
 					cntGuestIot++;

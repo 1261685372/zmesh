@@ -87,6 +87,7 @@ return view.extend({
 		var meshKeyIn = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.mesh_key || '', 'placeholder': _('8~63 character key; leave empty to keep current'), 'disabled': disAttr });
 		var meshRssiIn = E('input', { 'class': 'zmesh-input', 'type': 'number', 'min': '-95', 'max': '-40', 'value': String(cfg.mesh_rssi_threshold || -78), 'disabled': disAttr });
 		var marketSignIn = E('input', { 'class': 'zmesh-input', 'value': cfg.market_sign || '8000', 'maxlength': '16', 'disabled': disAttr });
+		var zteAcdChk = E('input', { 'type': 'checkbox', 'checked': cfg.zte_acd !== false ? 'checked' : null, 'disabled': disAttr });
 		var meshV2Chk = E('input', { 'type': 'checkbox', 'checked': cfg.mesh_v2 ? 'checked' : null, 'disabled': disAttr });
 		var wpsGateChk = E('input', { 'type': 'checkbox', 'checked': cfg.wps_gate_1905 !== false ? 'checked' : null, 'disabled': disAttr });
 		var woeInfo = (cfg.woe && typeof cfg.woe === 'object') ? cfg.woe : { supported: false };
@@ -334,6 +335,7 @@ return view.extend({
 					mesh_rssi_threshold: Number(meshRssiIn.value),
 					woe_hw_offload: woeInfo.supported ? woeChk.checked : undefined,
 					market_sign: marketSignIn.value,
+					zte_acd: zteAcdChk.checked,
 					mesh_v2: meshV2Chk.checked,
 					wps_gate_1905: wpsGateChk.checked,
 					acl_mode: aclModeSel.value,
@@ -537,6 +539,7 @@ return view.extend({
 						])
 					]),
 					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('ZTE MarketSign')), marketSignIn ]),
+					E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('ZTE OEM ACD Auto-Onboarding (zte_acd)')), zteAcdChk ]),
 					E('div', { 'class': 'zmesh-row' }, [
 						E('label', {}, _('Strict MarketSign Verification')),
 						E('label', { 'style': 'font-size:12.5px;color:var(--zmesh-muted);display:flex;align-items:center;gap:6px;' }, [
