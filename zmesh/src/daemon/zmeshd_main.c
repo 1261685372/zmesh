@@ -969,6 +969,21 @@ static void send_topo_query_to(struct zmeshd_state *st, const uint8_t dst_mac[6]
 	}
 }
 
+static void send_ap_cap_query_to(struct zmeshd_state *st, const uint8_t dst_mac[6])
+{
+	struct zmesh_cmdu_writer w;
+	uint8_t buf[64];
+	size_t len = 0U;
+
+	if (!st || !st->net.l2_active || !dst_mac)
+		return;
+	zmesh_cmdu_init(&w, buf, sizeof(buf), ZMESH_CMDU_AP_CAP_QUERY,
+			++st->mid_seq, ZMESH_1905_FLAG_LAST_FRAG);
+	if (zmesh_cmdu_finish(&w, &len) == ZMESH_OK) {
+		(void)zmeshd_net_send_l2(&st->net, dst_mac, ZMESH_ETH_P_1905, buf, len);
+	}
+}
+
 static bool is_generic_model_name(const char *m)
 {
 	size_t len;
@@ -1362,10 +1377,23 @@ static int upsert_node_idx(struct zmeshd_state *st,
 						if (dr->band_src < 3U)
 							dr->band_src = 3U;
 					}
-					if (sr->bw_mhz > 0U)
+					if (sr->bw_mhz > 0U &&
+					    (dr->bw_mhz == 0U || sr->channel > 0U || sr->bw_mhz > dr->bw_mhz))
 						dr->bw_mhz = sr->bw_mhz;
-					if (sr->htmode[0])
-						(void)snprintf(dr->htmode, sizeof(dr->htmode), "%s", sr->htmode);
+					if (sr->htmode[0]) {
+						if (sr->channel == 0U && dr->bw_mhz > sr->bw_mhz) {
+							/* Preserve live bandwidth from 0x8F while upgrading prefix (e.g. HE80 -> EHT80) */
+							if (strncmp(sr->htmode, "EHT", 3U) == 0)
+								(void)snprintf(dr->htmode, sizeof(dr->htmode), "EHT%u", (unsigned)dr->bw_mhz);
+							else if (!dr->htmode[0])
+								(void)snprintf(dr->htmode, sizeof(dr->htmode), "HE%u", (unsigned)dr->bw_mhz);
+						} else if (strncmp(dr->htmode, "EHT", 3U) == 0 &&
+							   strncmp(sr->htmode, "HE", 2U) == 0) {
+							(void)snprintf(dr->htmode, sizeof(dr->htmode), "EHT%u", (unsigned)dr->bw_mhz);
+						} else {
+							(void)snprintf(dr->htmode, sizeof(dr->htmode), "%s", sr->htmode);
+						}
+					}
 					if (sr->txpower != 0)
 						dr->txpower = sr->txpower;
 					if (sr->power_level[0])
@@ -1376,6 +1404,8 @@ static int upsert_node_idx(struct zmeshd_state *st,
 						(void)snprintf(dr->ssid, sizeof(dr->ssid), "%s", sr->ssid);
 					if (sr->chan_util_pct > 0U)
 						dr->chan_util_pct = sr->chan_util_pct;
+					if (sr->sta_count > 0U || sr->chan_util_pct > 0U)
+						dr->sta_count = sr->sta_count;
 				}
 			}
 		}
@@ -4596,6 +4626,25 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 			int midx = find_node_idx(st, src_mac);
 			if (midx >= 0) {
 				st->nodes[midx].last_seen_ms = zmesh_mono_ms();
+				if (hdr.msg_type == ZMESH_CMDU_AP_METRICS_RESP) {
+					uint16_t ti;
+					struct zmesh_node_ir *nd = &st->nodes[midx];
+					for (ti = 0U; ti < st->rx_tlvs.count; ++ti) {
+						const struct zmesh_tlv_span *tv = &st->rx_tlvs.items[ti];
+						uint8_t ri;
+						if (tv->type != ZMESH_TLV_AP_METRICS || tv->len < 9U)
+							continue;
+						for (ri = 0U; ri < nd->radio_count && ri < ZMESH_MAX_RADIOS; ++ri) {
+							if (memcmp(nd->radios[ri].bssid, tv->val, 6U) == 0) {
+								nd->radios[ri].chan_util_pct =
+									(uint8_t)(((uint16_t)tv->val[6] * 100U + 127U) / 255U);
+								nd->radios[ri].sta_count =
+									(uint16_t)(((uint16_t)tv->val[7] << 8) | tv->val[8]);
+								break;
+							}
+						}
+					}
+				}
 				parse_sta_link_metrics_tlvs(st, midx, &st->rx_tlvs);
 			}
 			return ZMESH_OK;
@@ -4622,8 +4671,10 @@ static zmesh_err_t process_rx_cmdu(struct zmeshd_state *st,
 			    hdr.msg_type == ZMESH_CMDU_AP_METRICS_RESP)
 				parse_sta_link_metrics_tlvs(st, idx, &st->rx_tlvs);
 			if (is_new && st->role == ZMESH_ROLE_CONTROLLER &&
-			    strcmp(st->nodes[idx].proto_id, "tplink_tpds") != 0)
+			    strcmp(st->nodes[idx].proto_id, "tplink_tpds") != 0) {
 				send_topo_query_to(st, src_mac);
+				send_ap_cap_query_to(st, src_mac);
+			}
 		}
 		if (ev_out)
 			*ev_out = st->rx_ev;
