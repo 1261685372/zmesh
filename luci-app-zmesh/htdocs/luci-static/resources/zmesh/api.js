@@ -67,31 +67,10 @@ function ensureOUI() {
 		return Promise.resolve(null);
 	if (window.luciOUI && (typeof window.luciOUI.resolve === 'function' || typeof window.luciOUI.decorate === 'function'))
 		return Promise.resolve(window.luciOUI);
-	if (!ouiPromise) {
-		ouiPromise = Promise.all([
-			L.resolveDefault(uci.load('oui'), null),
-			new Promise(function(resolve) {
-				if (window.luciOUI) {
-					resolve(window.luciOUI);
-					return;
-				}
-				var script = document.createElement('script');
-				script.src = L.resource('oui', 'oui.js') + '?v=11';
-				script.onload = function() { resolve(window.luciOUI || null); };
-				script.onerror = function() { resolve(null); };
-				document.head.appendChild(script);
-			})
-		]).then(function(res) {
-			var oui = res[1];
-			if (oui && typeof oui.setDevices === 'function') {
-				try {
-					oui.setDevices(uci.sections('oui', 'device'));
-				} catch (e) {}
-			}
-			return oui;
-		});
-	}
-	return ouiPromise;
+	/* Modern LuCI snapshots no longer ship /luci-static/resources/oui/oui.js
+	 * (and its vendor SVGs). Avoid requesting a missing asset on every page
+	 * load; the topology uses the built-in local/fallback SVG icons instead. */
+	return Promise.resolve(null);
 }
 
 function setSvgImageHref(imgEl, src, fallbackSrc) {
@@ -127,23 +106,8 @@ function normalizeResolvedSvgSrc(src) {
 }
 
 function resolveRouterInitialIcon(n) {
-	var hay = String((n.proto || '') + ' ' + (n.vendor || '') + ' ' + (n.oem_name || '') + ' ' + (n.model || '')).toLowerCase();
-	var vendorMap = [
-		[ /zte|sr1010|sr7015|g7615|f7615|g7715/, 'zte.svg' ],
-		[ /tp-?link|tplink|tl-|archer|deco/, 'tplink.svg' ],
-		[ /xiaomi|miwifi|redmi/, 'xiaomi.svg' ],
-		[ /huawei/, 'huawei.svg' ],
-		[ /honor/, 'honor.svg' ],
-		[ /asus|zenwifi|aimesh/, 'asus.svg' ],
-		[ /netgear/, 'netgear.svg' ],
-		[ /linksys/, 'linksys.svg' ],
-		[ /ubiquiti|unifi/, 'ubiquiti.svg' ],
-		[ /nokia/, 'nokia.svg' ]
-	];
-	for (var i = 0; i < vendorMap.length; i++) {
-		if (vendorMap[i][0].test(hay))
-			return { src: ouiIconUrl(vendorMap[i][1]), fallback: FALLBACK_ROUTER_SVG };
-	}
+	/* Vendor OUI icons are not shipped by newer LuCI snapshots; keep the
+	 * local router SVG so there are no 404 requests for oui/*.svg. */
 	return { src: meshIconUrl('router.svg'), fallback: FALLBACK_ROUTER_SVG };
 }
 
@@ -921,7 +885,7 @@ function renderMeshTopologySvg(nodes, onSelectNode) {
 				height: 20,
 				preserveAspectRatio: 'xMidYMid meet'
 			});
-			setSvgImageHref(cliImg, ouiIconUrl('computer.svg'), FALLBACK_CLIENT_SVG);
+			setSvgImageHref(cliImg, FALLBACK_CLIENT_SVG, FALLBACK_CLIENT_SVG);
 			pendingIcons.push({ el: cliImg, mac: cli.mac || '', opts: { isRouter: false }, fallback: FALLBACK_CLIENT_SVG });
 
 			var cg = svgEl('g', { 'style': 'cursor:pointer;' }, [
