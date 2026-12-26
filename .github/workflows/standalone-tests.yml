@@ -1,0 +1,21 @@
+name: Standalone ASan/UBSan Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'zmesh/src/**'
+      - 'zmesh/include/**'
+      - 'zmesh/tests/**'
+      - 'zmesh/Makefile.standalone'
+      - '.github/workflows/standalone-tests.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run standalone controller test suite
+        run: ASAN_OPTIONS=detect_leaks=0 timeout 600 make -C zmesh -f Makefile.standalone clean all CC=clang
