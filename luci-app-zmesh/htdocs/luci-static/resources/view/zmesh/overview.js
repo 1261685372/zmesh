@@ -938,7 +938,12 @@ return view.extend({
 
 			isEnabled ? (function() {
 				var topoSvg = api.renderMeshTopologySvg(nodes, function(n) { self.showNodeDetailModal(n, container, nodes); });
-				var topoWrap = E('div', { 'class': 'zmesh-topo-wrap' }, [ topoSvg ]);
+				var topoVersion = (d.version != null && String(d.version).length > 0) ? String(d.version) : '';
+				var topoMark = E('div', { 'class': 'zmesh-topo-mark', 'aria-hidden': 'true' }, [
+					E('span', { 'class': 'zmesh-topo-mark-name' }, 'XxMesh'),
+					topoVersion ? E('span', { 'class': 'zmesh-topo-mark-ver' }, topoVersion) : ''
+				]);
+				var topoWrap = E('div', { 'class': 'zmesh-topo-wrap' }, [ topoMark, topoSvg ]);
 				var topoToggleBtn = E('button', {
 					'type': 'button',
 					'class': 'zmesh-btn zmesh-btn-sm zmesh-btn-topo-toggle',

@@ -297,6 +297,7 @@ body.dark .zmesh-modal {
 }
 
 .zmesh-topo-wrap {
+	position: relative;
 	width: 100%;
 	overflow: auto;
 	resize: vertical;
@@ -319,7 +320,38 @@ body.dark .zmesh-modal {
 	border-radius: 999px;
 }
 
+.zmesh-topo-mark {
+	position: absolute;
+	top: 6px;
+	left: 10px;
+	z-index: 0;
+	display: inline-flex;
+	align-items: baseline;
+	gap: 4px;
+	pointer-events: none;
+	user-select: none;
+	-webkit-user-select: none;
+	opacity: 0.32;
+	color: var(--zmesh-accent, #2f6fed);
+	font-weight: 700;
+	letter-spacing: 0.02em;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.zmesh-topo-mark-name {
+	font-size: 16px;
+}
+
+.zmesh-topo-mark-ver {
+	font-size: 9px;
+	font-weight: 600;
+	opacity: 0.85;
+}
+
 .zmesh-topo-svg {
+	position: relative;
+	z-index: 1;
 	width: var(--zmesh-topo-w, 100%);
 	height: auto;
 	max-width: 100%;

@@ -122,6 +122,32 @@ function read_openwrt_fw_version() {
 	return (length(ver) > 0) ? ver : '';
 }
 
+function read_pkg_version(name) {
+	const apk = readfile('/lib/apk/db/installed');
+	if (type(apk) == 'string') {
+		let cur = '';
+		for (let line in split(apk, '\n')) {
+			const t = trim('' + line);
+			if (index(t, 'P:') == 0)
+				cur = trim(substr(t, 2));
+			else if (index(t, 'V:') == 0 && cur == name)
+				return trim(substr(t, 2));
+		}
+	}
+	const opkg = readfile('/usr/lib/opkg/status');
+	if (type(opkg) == 'string') {
+		let cur = '';
+		for (let line in split(opkg, '\n')) {
+			const t = trim('' + line);
+			if (index(t, 'Package:') == 0)
+				cur = trim(substr(t, 8));
+			else if (index(t, 'Version:') == 0 && cur == name)
+				return trim(substr(t, 8));
+		}
+	}
+	return '';
+}
+
 function sha256_file_hex(path) {
 	const p = popen(`sha256sum ${shell_quote(path)} 2>/dev/null`, 'r');
 	if (!p)
@@ -2774,6 +2800,7 @@ const methods = {
 			};
 
 			return {
+				version: read_pkg_version('zmeshd') || (live.version ? ('' + live.version) : '1.0.0'),
 				enabled: cfg_en,
 				service_running: agent_mode ? agent_running : st_r.daemon_online,
 				role: agent_mode ? 'agent' : (topo.local_role || canonical_role(live.role || g.role || 'controller')),
