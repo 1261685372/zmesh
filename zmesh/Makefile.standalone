@@ -193,6 +193,10 @@ test: bins plugins
 		tests/test_renew.c $(EXPORT_FLAG) $(DL_LIBS) \
 		-o $(BUILD_DIR)/tests/test_renew
 	$(BUILD_DIR)/tests/test_renew
+	$(CC) $(CFLAGS) $(SAN_FLAGS) -I. \
+		$(COMMON_SRCS) tests/test_tpds_multifrag.c \
+		-o $(BUILD_DIR)/tests/test_tpds_multifrag
+	$(BUILD_DIR)/tests/test_tpds_multifrag
 
 
 cross-aarch64:

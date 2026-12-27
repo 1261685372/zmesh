@@ -1322,7 +1322,7 @@ static bool tp_try_decrypt_one_envelope(const struct zmesh_mod_host_api *host,
 	if (aad_len < 22U || aad_len > sizeof(aad))
 		return false;
 	t58_off = (size_t)(aad_len - 22U);
-	if (t58_off >= tlv_len)
+	if (t58_off < 3U + (size_t)l59 || t58_off >= tlv_len)
 		return false;
 	rem = tlv_len - t58_off;
 	if (rem < 18U)
@@ -1426,7 +1426,7 @@ static bool tp_try_decrypt_cmdu(const struct zmesh_mod_host_api *host,
 {
 	size_t off = 0U, total_plain = 0U;
 	uint64_t max_pn = 0U;
-	bool first_mcast = false;
+	bool first_mcast = false, saw_eom = false;
 	unsigned int fid = 0U;
 
 	if (!host || !g_tp.keys_ready || !tlv_buf || !plain_tlvs || !plain_len_out)
@@ -1452,20 +1452,37 @@ static bool tp_try_decrypt_cmdu(const struct zmesh_mod_host_api *host,
 		if (fid == 0U) {
 			first_mcast = seg_mcast;
 			max_pn = seg_pn;
-		} else if (seg_pn > max_pn) {
-			max_pn = seg_pn;
+		} else {
+			if (seg_mcast != first_mcast)
+				return false;
+			if (seg_pn > max_pn)
+				max_pn = seg_pn;
 		}
 		total_plain += seg_len;
 		off += consumed;
+		saw_eom = false;
 		while (off + 3U <= tlv_len &&
 		       tlv_buf[off] == ZMESH_TLV_EOM &&
-		       tp_rd_be16(tlv_buf + off + 1U) == 0U)
+		       tp_rd_be16(tlv_buf + off + 1U) == 0U) {
 			off += 3U;
+			saw_eom = true;
+		}
 		fid++;
 	}
 
 	if (fid == 0U)
 		return false;
+	if (off < tlv_len) {
+		/* Only Ethernet zero-padding after a terminating EOM TLV is valid;
+		 * reject truncated/corrupted trailing fragments or unencrypted TLVs. */
+		if (!saw_eom)
+			return false;
+		while (off < tlv_len) {
+			if (tlv_buf[off] != 0x00U)
+				return false;
+			off++;
+		}
+	}
 	*plain_len_out = total_plain;
 	if (pn_out)
 		*pn_out = max_pn;
