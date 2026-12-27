@@ -495,6 +495,8 @@ for (let r in radios) {
 			set_if_diff(psec, 'key', sec_cfg.key);
 		set_if_diff(psec, 'hidden', hidden);
 		set_if_diff(psec, 'ieee80211k', r11k);
+		set_if_diff(psec, 'rrm_neighbor_report', r11k);
+		set_if_diff(psec, 'rrm_beacon_report', r11k);
 		set_if_diff(psec, 'bss_transition', r11v);
 		set_if_diff(psec, 'wnm_sleep_mode', r11v);
 
