@@ -23,7 +23,12 @@ _zmesh_append_client_pin() {
 	case "$_m" in ??:??:??:??:??:??) ;; *) return 0 ;; esac
 	case "$_n" in ""|??:??:??:??:??:??) ;; *) return 0 ;; esac
 	case "$_m$_n" in *[!0-9A-Fa-f:]*) return 0 ;; esac
-	case "$_b" in 2g|5g|6g) ;; *) _b="" ;; esac
+	case "$_b" in
+		2g|2G) _b="2g" ;;
+		5g|5G) _b="5g" ;;
+		6g|6G) _b="6g" ;;
+		*) _b="" ;;
+	esac
 	[ -n "$_n$_b" ] || return 0
 	client_pin_json="${client_pin_json:+$client_pin_json, }{\"mac\": \"$_m\", \"node\": \"$_n\", \"band\": \"$_b\"}"
 }

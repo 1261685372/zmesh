@@ -311,6 +311,10 @@ void zmeshd_roam_on_btm_report(struct zmeshd_roam_engine *eng,
 			       const uint8_t opt_target_bssid[6],
 			       uint64_t now_ms);
 
+/* Clear stale bounce/cooldown/11k backoff when a client's pin is added or changed */
+void zmeshd_roam_on_pin_changed(struct zmeshd_roam_engine *eng,
+				const uint8_t sta_mac[6]);
+
 /*
  * 802.11k beacon report of a client. token: number of the request it answers,
  * mode != 0: refused or not possible, bssid NULL: nothing heard on that channel.

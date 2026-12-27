@@ -1151,6 +1151,27 @@ static void test_beacon_reports(struct zmeshd_roam_engine *eng)
 	(void)meas_setup(eng, c, 3U, -88, t);
 	assert(meas_tick(eng, c, true, t) == 1U && g_meas.calls == 0U);
 	assert(eng->plan_scratch[0].req.steer_flags == ZMESH_STEER_F_SOFT);
+
+	/* Mode 0x02 (Incapable) on first channel immediately marks meas_unsup */
+	e = meas_setup(eng, c, 1U, -88, t);
+	assert(meas_tick(eng, c, true, t) == 0U && g_meas.calls == 1U);
+	zmeshd_roam_on_beacon_report(eng, g_sta, 1U, 2U, NULL, 0U, t + 200ULL);
+	assert(e->meas_unsup);
+	assert(meas_tick(eng, c, true, t + 1000ULL) == 1U && g_meas.calls == 1U);
+	assert(eng->plan_scratch[0].req.steer_flags == ZMESH_STEER_F_SOFT);
+
+	/* Mid-round candidate channel swap resets round instead of falsely setting meas_unsup */
+	e = meas_setup(eng, c, 1U, -80, t);
+	assert(meas_tick(eng, c, true, t) == 0U && g_meas.calls == 1U);
+	assert(meas_tick(eng, c, true, t + 1000ULL) == 0U && g_meas.calls == 2U);
+	/* Replace remote node candidates with a single new channel (ch 100) mid-round */
+	c[2].channel = 100U;
+	c[2].band = 1U;
+	c[2].op_class = zmesh_calc_global_opclass(1U, 100U, 80U);
+	assert(zmeshd_roam_arbitrate(eng, c, 3U, true, false, -78, -74, 8, false,
+				     t + 2000ULL, eng->plan_scratch,
+				     ZMESH_ROAM_MAX_PLANS_TICK) == 0U);
+	assert(!e->meas_unsup && e->meas_step == 1U && e->meas_ch[0].channel == 100U);
 	printf("[PASS] beacon reports decide, no hard BTM without a measured target\n");
 }
 
@@ -1265,6 +1286,22 @@ static void test_bounce_lock(struct zmeshd_roam_engine *eng)
 	assert(e->cooldown_until_ms == t + 500ULL + 45000ULL); /* cooldown_enable honored */
 	zmeshd_roam_on_btm_report(eng, g_sta, 0U, g_bss[3], t + 600ULL);
 	assert(eng->btm_accepted == 1U && e->bounce_until_ms == 0ULL);
+	/* Delayed BTM-RESP (>2000 ms after observe_sta closed the same BTM) must also dedup */
+	zmeshd_roam_on_btm_report(eng, g_sta, 0U, g_bss[3], t + 4000ULL);
+	assert(eng->btm_accepted == 1U && e->bounce_until_ms == 0ULL);
+
+	/* Disabling anti_pingpong at runtime immediately releases an existing bounce_lock */
+	e = meas_setup(eng, c, 1U, -80, t);
+	eng->meas_req = NULL;
+	zmeshd_roam_on_btm_report(eng, g_sta, 0U, g_bss[3], t);
+	zmeshd_roam_on_btm_report(eng, g_sta, 0U, g_bss[1], t + 10000ULL);
+	zmeshd_roam_on_btm_report(eng, g_sta, 0U, g_bss[3], t + 20000ULL);
+	assert(e->bounce_until_ms == t + 20000ULL + 1200000ULL);
+	e->cooldown_until_ms = 0ULL;
+	assert(meas_tick(eng, c, true, t + 25000ULL) == 0U);
+	zmeshd_roam_set_timing(eng, 8000U, 10000U, 2U, false, 45U, false, 60000U, -80, 10000U);
+	assert(e->bounce_until_ms == 0ULL);
+	assert(meas_tick(eng, c, true, t + 25000ULL) == 1U);
 
 	/* anti_pingpong=false disables bounce_lock */
 	e = meas_setup(eng, c, 1U, -80, t);
@@ -1341,6 +1378,35 @@ static void test_client_pins(struct zmeshd_roam_engine *eng)
 	(void)snprintf(buf, sizeof(buf), js, "02:02:00:00:00:00", "auto");
 	load_client_pins(eng, buf);
 	assert(eng->pin_count == 1U && eng->pins[0].band == 0xFFU);
+	/* Adding/changing a pin clears stale bounce_lock, cooldown, and 11k backoff;
+	 * reloading an unchanged pin preserves active locks. */
+	e = meas_setup(eng, c, 1U, -55, t);
+	eng->meas_req = NULL;
+	e->bounce_until_ms = t + 1200000ULL;
+	e->cooldown_until_ms = t + 1800000ULL;
+	e->reject_streak = 3U;
+	e->meas_rounds = 4U;
+	e->meas_round_ms = t - 20000ULL;
+	(void)snprintf(buf, sizeof(buf), js, "02:02:00:00:00:00", "");
+	load_client_pins(eng, buf);
+	assert(e->bounce_until_ms == 0ULL && e->cooldown_until_ms == 0ULL &&
+	       e->reject_streak == 0U && e->meas_rounds == 0U);
+	assert(meas_tick(eng, c, false, t) == 1U);
+	/* Reloading the identical pin does NOT wipe an active lock */
+	e->cooldown_until_ms = t + 45000ULL;
+	load_client_pins(eng, buf);
+	assert(e->cooldown_until_ms == t + 45000ULL);
+
+	/* Duplicate MAC updates in-place & >127-byte padded JSON pin object parses cleanly */
+	load_client_pins(eng,
+		"{\"client_pins\": ["
+		"{\"mac\": \"10:09:09:09:09:09\", \"node\": \"02:02:00:00:00:00\", \"band\": \"2g\"},"
+		"{                                                                "
+		"  \"mac\": \"10:09:09:09:09:09\",                                "
+		"  \"node\": \"02:02:00:00:00:00\",                               "
+		"  \"band\": \"6g\" }]}");
+	assert(eng->pin_count == 1U && eng->pins[0].band == 2U);
+
 	/* Without the key the list stays, an empty one clears it */
 	load_client_pins(eng, "{}");
 	assert(eng->pin_count == 1U);
@@ -1357,6 +1423,9 @@ static void test_hostapd_lines(void)
 	const char *refused = "<3>BEACON-RESP-RX 10:09:09:09:09:09 8 04 ";
 	const char *empty_rep = "<3>BEACON-RESP-RX 10:09:09:09:09:09 8 00 ";
 	const char *corrupt_rep = "<3>BEACON-RESP-RX 10:09:09:09:09:09 9 00 7c95deadbeef";
+	const char *garbage_rep = "<3>BEACON-RESP-RX 10:09:09:09:09:09 9 00 garbage";
+	const char *bad_mode = "<3>BEACON-RESP-RX 10:09:09:09:09:09 9 100 ";
+	const char *incapable = "<3>BEACON-RESP-RX 10:09:09:09:09:09 9 02 ";
 	struct zmeshd_state *st = zmeshd_state_alloc();
 	struct zmesh_client_ir cli;
 	struct zmesh_sta_track_entry *e;
@@ -1401,11 +1470,20 @@ static void test_hostapd_lines(void)
 	assert(send(evs[1], corrupt_rep, strlen(corrupt_rep), 0) > 0);
 	zmeshd_local_hapd_pump_events(&st->local_hapd);
 	assert(!e->meas_ch[2].answered);
+	assert(send(evs[1], garbage_rep, strlen(garbage_rep), 0) > 0);
+	zmeshd_local_hapd_pump_events(&st->local_hapd);
+	assert(!e->meas_ch[2].answered);
+	assert(send(evs[1], bad_mode, strlen(bad_mode), 0) > 0);
+	zmeshd_local_hapd_pump_events(&st->local_hapd);
+	assert(!e->meas_ch[2].answered && !e->meas_unsup);
 	assert(send(evs[1], ev, strlen(ev), 0) > 0);
 	zmeshd_local_hapd_pump_events(&st->local_hapd);
 	assert(e->meas_ch[0].answered &&
 	       memcmp(e->meas[0].bssid, g_bss[3], 6U) == 0 &&
 	       e->meas[0].dbm == -65);
+	assert(send(evs[1], incapable, strlen(incapable), 0) > 0);
+	zmeshd_local_hapd_pump_events(&st->local_hapd);
+	assert(e->meas_unsup);
 
 	(void)close(cmd[1]);
 	(void)close(evs[1]);

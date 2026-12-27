@@ -682,10 +682,14 @@ static void dispatch_hapd_event_line(struct zmeshd_local_hapd *lh,
 		int at = 0;
 
 		if (!parse_mac_prefix(p + 15U, sta_mac) || !lh->on_beacon_resp ||
-		    sscanf(p + 15U + 17U, " %u %2x %n", &token, &mode, &at) != 2 ||
+		    sscanf(p + 15U + 17U, " %u %x%n", &token, &mode, &at) != 2 ||
 		    at <= 0 || token > 255U || mode > 255U)
 			return;
 		p += 15U + 17U + (size_t)at;
+		if (*p != '\0' && !isspace((unsigned char)*p))
+			return;
+		while (isspace((unsigned char)*p))
+			p++;
 		if (mode != 0U) {
 			lh->on_beacon_resp(sta_mac, (uint8_t)token, (uint8_t)mode,
 					   NULL, 0U, lh->cb_ctx);
@@ -696,8 +700,8 @@ static void dispatch_hapd_event_line(struct zmeshd_local_hapd *lh,
 				break;
 		}
 		if (i < 42U) {
-			/* Empty/no-BSSID report: only forward as nothing-heard if no corrupt prefix */
-			if (i == 0U)
+			/* Empty/no-BSSID report: only forward as nothing-heard if truly empty */
+			if (p[0] == '\0')
 				lh->on_beacon_resp(sta_mac, (uint8_t)token, 0U,
 						   NULL, 0U, lh->cb_ctx);
 			return;

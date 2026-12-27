@@ -45,6 +45,8 @@ config_get() {
 	c7.pinned_band) eval "$1=2g"; return ;;
 	c8.mac) eval "$1=not-a-mac"; return ;;
 	c8.pinned_node) eval "$1=02:00:00:00:00:A1"; return ;;
+	c9.mac) eval "$1=02:00:00:00:00:09"; return ;;
+	c9.pinned_band) eval "$1=5G"; return ;;
 	esac
 	eval "$1=\${4:-}"
 }
@@ -56,9 +58,9 @@ pins() { grep -o '"client_pins": .*' "$T/run/zmeshd.json"; }
 generate_json_config
 [ "$(pins)" = '"client_pins": []' ] || fail "empty: $(pins)"
 
-clients="c1 c2 c3 c4 c5 c6 c7 c8"
+clients="c1 c2 c3 c4 c5 c6 c7 c8 c9"
 generate_json_config
-expected='"client_pins": [{"mac": "02:00:00:00:00:01", "node": "02:00:00:00:00:A1", "band": ""}, {"mac": "02:00:00:00:00:02", "node": "", "band": "5g"}, {"mac": "02:00:00:00:00:04", "node": "02:00:00:00:00:A1", "band": "5g"}, {"mac": "02:00:00:00:00:05", "node": "", "band": "6g"}]'
+expected='"client_pins": [{"mac": "02:00:00:00:00:01", "node": "02:00:00:00:00:A1", "band": ""}, {"mac": "02:00:00:00:00:02", "node": "", "band": "5g"}, {"mac": "02:00:00:00:00:04", "node": "02:00:00:00:00:A1", "band": "5g"}, {"mac": "02:00:00:00:00:05", "node": "", "band": "6g"}, {"mac": "02:00:00:00:00:09", "node": "", "band": "5g"}]'
 [ "$(pins)" = "$expected" ] || fail "clients: $(pins)"
 
 echo "test_zmeshd_init: OK"

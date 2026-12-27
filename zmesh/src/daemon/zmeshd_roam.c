@@ -47,6 +47,15 @@ void zmeshd_roam_set_timing(struct zmeshd_roam_engine *eng,
 	eng->anti_pingpong_ms = anti_pingpong_ms ? anti_pingpong_ms : (uint32_t)ZMESH_ROAM_ANTI_PINGPONG_MS;
 	eng->anti_pingpong_rssi = anti_pingpong_rssi ? anti_pingpong_rssi : ZMESH_ROAM_ANTI_PINGPONG_RSSI_DBM;
 	eng->reject_backoff_ms = reject_backoff_ms ? reject_backoff_ms : 10000U;
+	if (!anti_pingpong) {
+		size_t i;
+		for (i = 0U; i < ZMESH_STA_CACHE_SLOTS; ++i) {
+			if (!eng->sta_cache[i].used)
+				continue;
+			eng->sta_cache[i].bounce_until_ms = 0ULL;
+			memset(eng->sta_cache[i].move_ms, 0, sizeof(eng->sta_cache[i].move_ms));
+		}
+	}
 }
 
 static uint32_t roam_assoc_grace_ms(const struct zmeshd_roam_engine *eng)
@@ -632,10 +641,9 @@ void zmeshd_roam_on_btm_report(struct zmeshd_roam_engine *eng,
 		return;
 
 	if (status_code == 0U) {
-		/* Ignore delayed BTM-RESP accept if observe/datapath already closed this move */
-		if (!e->btm_inflight && e->last_accept_ms != 0ULL &&
-		    now_ms >= e->last_accept_ms &&
-		    now_ms - e->last_accept_ms < 2000ULL)
+		/* Ignore delayed/duplicate BTM-RESP accept if this BTM was already closed */
+		if (!e->btm_inflight && e->btm_sent_ms != 0ULL &&
+		    e->last_accept_ms >= e->btm_sent_ms)
 			return;
 		roam_move_done(eng, e, now_ms);
 		zmeshd_roam_push_trace(eng, now_ms, "btm_accept",
@@ -649,6 +657,20 @@ void zmeshd_roam_on_btm_report(struct zmeshd_roam_engine *eng,
 	}
 }
 
+void zmeshd_roam_on_pin_changed(struct zmeshd_roam_engine *eng,
+				const uint8_t sta_mac[6])
+{
+	struct zmesh_sta_track_entry *e = zmeshd_roam_find_sta(eng, sta_mac);
+
+	if (!e)
+		return;
+	e->bounce_until_ms = 0ULL;
+	e->cooldown_until_ms = 0ULL;
+	e->reject_streak = 0U;
+	memset(e->move_ms, 0, sizeof(e->move_ms));
+	roam_meas_reset(e);
+}
+
 void zmeshd_roam_on_beacon_report(struct zmeshd_roam_engine *eng,
 				  const uint8_t sta_mac[6], uint8_t token,
 				  uint8_t mode, const uint8_t bssid[6],
@@ -657,8 +679,20 @@ void zmeshd_roam_on_beacon_report(struct zmeshd_roam_engine *eng,
 	struct zmesh_sta_track_entry *e = zmeshd_roam_find_sta(eng, sta_mac);
 	size_t i, slot = 0U;
 
-	if (!e || mode != 0U)
+	if (!e)
 		return;
+	if (mode != 0U) {
+		/* Bit 1 (0x02) = Incapable: stop probing remaining channels immediately */
+		if ((mode & 0x02U) != 0U && token != 0U) {
+			for (i = 0U; i < e->meas_step; ++i) {
+				if (e->meas_ch[i].token == token) {
+					e->meas_unsup = true;
+					break;
+				}
+			}
+		}
+		return;
+	}
 	if (bssid && zmesh_mac_is_zero(bssid))
 		bssid = NULL;
 	/* RCPI: 0..220 in steps of 0.5 dB from -110 dBm; heard, but without a value */
@@ -906,12 +940,44 @@ static bool roam_measure_wait(struct zmeshd_roam_engine *eng,
 		return true;
 	}
 	/* A report on its own channel alone says nothing about the other APs */
-	for (k = 0U; k < n; ++k)
-		if (roam_meas_answered(e, ch[k]))
-			break;
-	if (k == n) {
-		e->meas_unsup = true;
-		return false;
+	{
+		bool any_queried = false;
+		for (k = 0U; k < n; ++k) {
+			for (j = 0U; j < e->meas_step; ++j) {
+				if (e->meas_ch[j].channel == ch[k]->channel &&
+				    e->meas_ch[j].op_class == ch[k]->op_class) {
+					any_queried = true;
+					if (e->meas_ch[j].answered)
+						break;
+				}
+			}
+			if (j < e->meas_step)
+				break;
+		}
+		if (k == n) {
+			if (!any_queried) {
+				uint8_t token;
+				/* Candidate channel set changed mid-round: start fresh instead of meas_unsup */
+				e->meas_first = 0U;
+				e->meas_round_ms = now_ms;
+				e->meas_step = 0U;
+				memset(e->meas_ch, 0, sizeof(e->meas_ch));
+				token = eng->meas_req(eng->meas_ctx, e->mac, cur->bssid,
+						      ch[0]->op_class, ch[0]->channel, cur->ssid);
+				if (token == 0U) {
+					e->meas_unsup = true;
+					return false;
+				}
+				e->meas_ch[0].op_class = ch[0]->op_class;
+				e->meas_ch[0].channel = ch[0]->channel;
+				e->meas_ch[0].token = token;
+				e->meas_step = 1U;
+				e->meas_sent_ms = now_ms;
+				return true;
+			}
+			e->meas_unsup = true;
+			return false;
+		}
 	}
 	return now_ms >= e->meas_round_ms &&
 	       now_ms - e->meas_round_ms > ZMESH_ROAM_MEAS_VALID_MS;
@@ -1152,7 +1218,8 @@ size_t zmeshd_roam_arbitrate(struct zmeshd_roam_engine *eng,
 			if (picked[i] || !e->used || e->is_wired || e->is_mlo_active ||
 			    !e->has_rssi || e->btm_inflight)
 				continue;
-			if (now_ms < e->cooldown_until_ms || now_ms < e->bounce_until_ms)
+			if (now_ms < e->cooldown_until_ms ||
+			    (eng->anti_pingpong && now_ms < e->bounce_until_ms))
 				continue;
 			if (now_ms >= e->assoc_since_ms &&
 			    now_ms - e->assoc_since_ms < roam_assoc_grace_ms(eng))

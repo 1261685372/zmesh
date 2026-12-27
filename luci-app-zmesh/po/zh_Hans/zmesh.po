@@ -211,6 +211,9 @@ msgstr "锁2.4G"
 msgid "Pin 5G"
 msgstr "锁5G"
 
+msgid "Pin 6G"
+msgstr "锁6G"
+
 msgid "Blocked"
 msgstr "已封禁"
 
@@ -234,6 +237,9 @@ msgstr "自动选择"
 
 msgid "Prefer / Pin 5G"
 msgstr "优先 / 锁定 5G"
+
+msgid "Prefer / Pin 6G"
+msgstr "优先 / 锁定 6G"
 
 msgid "Prefer / Pin 2.4G"
 msgstr "优先 / 锁定 2.4G"

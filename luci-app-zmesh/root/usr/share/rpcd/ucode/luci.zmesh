@@ -4390,8 +4390,8 @@ const methods = {
 						return { ok: false, error: '目标绑定节点 ID 无效' };
 				}
 				const pb = lc(trim('' + (p.pinned_band ?? '')));
-				if (length(pb) > 0 && !(pb in [ '2g', '5g' ]))
-					return { ok: false, error: '绑定频段仅支持 2g 或 5g' };
+				if (length(pb) > 0 && !(pb in [ '2g', '5g', '6g' ]))
+					return { ok: false, error: '绑定频段仅支持 2g、5g 或 6g' };
 
 				const sec = safe_client_sec(mac);
 				const uci = cursor();

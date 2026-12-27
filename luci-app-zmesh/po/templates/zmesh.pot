@@ -203,6 +203,9 @@ msgstr ""
 msgid "Pin 5G"
 msgstr ""
 
+msgid "Pin 6G"
+msgstr ""
+
 msgid "Blocked"
 msgstr ""
 
@@ -225,6 +228,9 @@ msgid "Auto Select"
 msgstr ""
 
 msgid "Prefer / Pin 5G"
+msgstr ""
+
+msgid "Prefer / Pin 6G"
 msgstr ""
 
 msgid "Prefer / Pin 2.4G"

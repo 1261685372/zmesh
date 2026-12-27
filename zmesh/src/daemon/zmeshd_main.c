@@ -597,41 +597,73 @@ static void load_fronthaul_config(struct zmeshd_state *st, const char *buf)
 }
 
 /* client_pins: [{"mac": .., "node": .., "band": ..}, ...] */
+ZMESH_NOINLINE
 static void load_client_pins(struct zmeshd_roam_engine *eng, const char *json)
 {
 	const char *p = json_find_key_val(json, "client_pins"), *e;
+	struct zmesh_roam_pin old_pins[ZMESH_ROAM_MAX_PINS];
+	size_t old_cnt, i, j;
 
 	if (!p || *p != '[')
 		return;
+	old_cnt = (eng->pin_count <= ZMESH_ROAM_MAX_PINS) ? eng->pin_count : ZMESH_ROAM_MAX_PINS;
+	if (old_cnt > 0U)
+		memcpy(old_pins, eng->pins, old_cnt * sizeof(old_pins[0]));
 	eng->pin_count = 0U;
-	for (++p; eng->pin_count < ZMESH_ROAM_MAX_PINS; p = e + 1) {
-		struct zmesh_roam_pin *pin = &eng->pins[eng->pin_count];
-		char obj[128], s[24];
+	for (++p; *p != '\0'; p = e + 1) {
+		struct zmesh_roam_pin tmp;
+		char obj[256], s[24];
+		size_t copy_len;
 
 		while (*p == ',' || isspace((unsigned char)*p))
 			p++;
-		e = *p == '{' ? strchr(p, '}') : NULL;
+		e = (*p == '{') ? strchr(p, '}') : NULL;
 		if (!e)
 			break;
-		(void)snprintf(obj, sizeof(obj), "%.*s",
-			       (int)(e - p < 127 ? e - p : 127), p);
-		memset(pin, 0, sizeof(*pin));
-		pin->band = 0xFFU;
-		if (!json_get_str(obj, "mac", s, sizeof(s)) || !zmesh_parse_mac(s, pin->mac))
+		copy_len = (size_t)(e - p);
+		if (copy_len >= sizeof(obj))
+			copy_len = sizeof(obj) - 1U;
+		memcpy(obj, p, copy_len);
+		obj[copy_len] = '\0';
+		memset(&tmp, 0, sizeof(tmp));
+		tmp.band = 0xFFU;
+		if (!json_get_str(obj, "mac", s, sizeof(s)) || !zmesh_parse_mac(s, tmp.mac))
 			continue;
 		if (json_get_str(obj, "node", s, sizeof(s)) && s[0] &&
-		    !zmesh_parse_mac(s, pin->node_al))
+		    !zmesh_parse_mac(s, tmp.node_al))
 			continue;
 		if (json_get_str(obj, "band", s, sizeof(s)) && s[0]) {
 			if (s[0] == '2')
-				pin->band = 0U;
+				tmp.band = 0U;
 			else if (s[0] == '5')
-				pin->band = 1U;
+				tmp.band = 1U;
 			else if (s[0] == '6')
-				pin->band = 2U;
+				tmp.band = 2U;
 		}
-		if (pin->band != 0xFFU || !zmesh_mac_is_zero(pin->node_al))
-			eng->pin_count++;
+		if (tmp.band == 0xFFU && zmesh_mac_is_zero(tmp.node_al))
+			continue;
+		/* Overwrite earlier entry if the same client MAC appears twice */
+		for (j = 0U; j < eng->pin_count; ++j) {
+			if (memcmp(eng->pins[j].mac, tmp.mac, 6U) == 0) {
+				eng->pins[j] = tmp;
+				break;
+			}
+		}
+		if (j == eng->pin_count && eng->pin_count < ZMESH_ROAM_MAX_PINS)
+			eng->pins[eng->pin_count++] = tmp;
+	}
+	/* Clear stale bounce/cooldown/11k backoff only for newly added or modified pins */
+	for (i = 0U; i < eng->pin_count; ++i) {
+		bool same = false;
+		for (j = 0U; j < old_cnt; ++j) {
+			if (memcmp(old_pins[j].mac, eng->pins[i].mac, 6U) == 0) {
+				same = (memcmp(old_pins[j].node_al, eng->pins[i].node_al, 6U) == 0 &&
+					old_pins[j].band == eng->pins[i].band);
+				break;
+			}
+		}
+		if (!same)
+			zmeshd_roam_on_pin_changed(eng, eng->pins[i].mac);
 	}
 }
 
