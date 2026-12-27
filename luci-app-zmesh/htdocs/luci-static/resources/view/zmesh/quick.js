@@ -53,7 +53,7 @@ return view.extend({
 		var ssidLabel = E('label', {}, (cfg.smart_connect !== false) ? _('Main Wi-Fi SSID') : _('2.4G Wi-Fi SSID'));
 		var keyLabel = E('label', {}, (cfg.smart_connect !== false) ? _('Main Wi-Fi Passphrase') : _('2.4G Wi-Fi Passphrase'));
 		var encLabel = E('label', {}, (cfg.smart_connect !== false) ? _('Security Encryption') : _('2.4G Security Encryption'));
-		var ssidInput = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': cfg.ssid || 'ZMesh' });
+		var ssidInput = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': cfg.ssid || 'WiFi' });
 		var keyInput = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.key || '', 'placeholder': _('8-63 character passphrase (leave empty for Open)') });
 		var showPwd = E('input', { 'type': 'checkbox', 'change': function() { keyInput.type = this.checked ? 'text' : 'password'; } });
 		var encSel = E('select', { 'class': 'zmesh-select' }, [
@@ -125,7 +125,7 @@ return view.extend({
 			E('div', { 'style': 'display:flex;flex-direction:column;gap:4px;' }, [ ht5Sel5g, htHint5g ])
 		]);
 
-		var default5gSsid = cfg.ssid_5g || ((cfg.ssid || 'ZMesh') + (cfg.essid_suffix || '-5G')).slice(0, 32);
+		var default5gSsid = cfg.ssid_5g || ((cfg.ssid || 'WiFi') + (cfg.essid_suffix || '-5G')).slice(0, 32);
 		var default5gKey = (cfg.key_5g !== undefined && cfg.key_5g !== null) ? cfg.key_5g : (cfg.key || '');
 		var default5gEnc = cfg.encryption_5g || cfg.encryption || 'sae-mixed';
 		var ssid5gInput = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': default5gSsid, 'placeholder': _('Custom 5G Wi-Fi SSID (1~32 bytes)') });
@@ -195,7 +195,7 @@ return view.extend({
 				var cur5g = ssid5gInput.value.trim();
 				var sfx = cfg.essid_suffix || '-5G';
 				if (!cur5g || (cur2g && cur5g === cur2g))
-					ssid5gInput.value = ((cur2g || 'ZMesh') + sfx).slice(0, 32);
+					ssid5gInput.value = ((cur2g || 'WiFi') + sfx).slice(0, 32);
 				if (!key5gInput.value && keyInput.value)
 					key5gInput.value = keyInput.value;
 				if (!key5ghInput.value && key5gInput.value)
@@ -210,7 +210,7 @@ return view.extend({
 		var wifi5CompatChk = E('input', { 'type': 'checkbox', 'checked': cfg.wifi5_compat ? 'checked' : null });
 
 		var iotEn = E('input', { 'type': 'checkbox', 'checked': cfg.iot_enabled ? 'checked' : null });
-		var iotSsid = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': cfg.iot_ssid || ((cfg.ssid || 'ZMesh') + '-IoT') });
+		var iotSsid = E('input', { 'class': 'zmesh-input', 'type': 'text', 'maxlength': '32', 'value': cfg.iot_ssid || ((cfg.ssid || 'WiFi') + '-IoT') });
 		var iotKey = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.iot_key || '', 'placeholder': _('8-63 character WPA2-PSK passphrase (empty for Open)') });
 		var iotBox = E('div', { 'style': 'display:' + (cfg.iot_enabled ? 'flex' : 'none') + ';flex-direction:column;gap:12px;' }, [
 			E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('2.4G IoT SSID')), iotSsid ]),
@@ -221,7 +221,7 @@ return view.extend({
 		});
 
 		var guestEn = E('input', { 'type': 'checkbox', 'checked': cfg.guest_enabled ? 'checked' : null });
-		var guestSsid = E('input', { 'class': 'zmesh-input', 'type': 'text', 'value': cfg.guest_ssid || 'ZMesh-Guest' });
+		var guestSsid = E('input', { 'class': 'zmesh-input', 'type': 'text', 'value': cfg.guest_ssid || 'WiFi-Guest' });
 		var guestKey = E('input', { 'class': 'zmesh-input', 'type': 'password', 'value': cfg.guest_key || '', 'placeholder': _('Leave empty for Open Guest Wi-Fi, or enter an 8~63 char passphrase') });
 		var guestDurSel = E('select', { 'class': 'zmesh-select' }, [
 			E('option', { 'value': '0', 'selected': Number(cfg.guest_duration_hours || 0) === 0 ? 'selected' : null }, _('Always On (No Auto-Off)')),
@@ -269,7 +269,7 @@ return view.extend({
 				extraBssState.push({
 					enabled: true,
 					band: '2g',
-					ssid: (ssidInput.value || cfg.ssid || 'ZMesh') + '-IoT',
+					ssid: (ssidInput.value || cfg.ssid || 'WiFi') + '-IoT',
 					key: keyInput.value || cfg.key || '',
 					encryption: 'psk2',
 					hidden: false,

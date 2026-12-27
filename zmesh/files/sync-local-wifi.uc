@@ -214,7 +214,7 @@ const key = trim('' + (g.passphrase || g.key || ''));
 const enc_raw = trim('' + (g.encryption || 'sae-mixed'));
 
 /* Protect factory-default Wi-Fi until user configures ZMesh or forces sync */
-if (!force && ssid == 'ZMesh' && length(key) == 0 && g.onboard_state != 'configured')
+if (!force && ssid == 'WiFi' && length(key) == 0 && g.onboard_state != 'configured')
 	exit(0);
 
 uci.load('wireless');
@@ -366,10 +366,10 @@ const raw_acl = g.acl_mac;
 const acl_list = (type(raw_acl) == 'array') ? raw_acl : (raw_acl ? [ raw_acl ] : []);
 
 const guest_en = (g.guest_enabled == '1' && length(trim('' + (g.guest_ssid || ''))) > 0);
-const guest_ssid = trim('' + (g.guest_ssid || 'ZMesh-Guest'));
+const guest_ssid = trim('' + (g.guest_ssid || 'WiFi-Guest'));
 const guest_key = trim('' + (g.guest_key || g.guest_passphrase || ''));
 const iot_en = (g.iot_enabled == '1' && length(trim('' + (g.iot_ssid || ''))) > 0);
-const iot_ssid = trim('' + (g.iot_ssid || 'ZMesh-IoT'));
+const iot_ssid = trim('' + (g.iot_ssid || 'WiFi-IoT'));
 const iot_key = trim('' + (g.iot_key || g.iot_passphrase || ''));
 
 const all_ifaces = [];

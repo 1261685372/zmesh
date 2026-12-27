@@ -58,7 +58,7 @@ generate_json_config() {
 	config_get arch_mode global arch_mode 'zmesh_hybrid'
 	config_get market_sign global market_sign '8000'
 	config_get bridge global bridge 'br-lan'
-	config_get ssid global ssid 'ZMesh'
+	config_get ssid global ssid 'WiFi'
 	config_get psk global passphrase ''
 	[ -z "$psk" ] && config_get psk global key ''
 	config_get enc global encryption 'sae-mixed'
@@ -319,7 +319,7 @@ start_service() {
 	[ "$role" = "auto" ] && role="controller"
 	config_get onboard_state global onboard_state 'standalone'
 	config_get bridge global bridge 'br-lan'
-	config_get ssid global ssid 'ZMesh'
+	config_get ssid global ssid 'WiFi'
 	config_get psk global passphrase ''
 	[ -z "$psk" ] && config_get psk global key ''
 	config_get enc global encryption 'sae-mixed'

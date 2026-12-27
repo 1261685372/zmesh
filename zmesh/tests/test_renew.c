@@ -418,7 +418,7 @@ static void test_not_asked(void)
 	st->net.l2_active = false;
 	assert(run(st, &t, 600000U, 0x41U) == 0U);
 	st->net.l2_active = true;
-	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "ZMesh");
+	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "WiFi");
 	st->intent.passphrase[0] = '\0';
 	assert(run(st, &t, 600000U, 0x41U) == 0U);
 	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "Home");
@@ -453,14 +453,14 @@ static void test_not_asked(void)
 	printf("[PASS] Renew again: gate, pairing, role, other protocols, unbind\n");
 }
 
-/* The untouched profile is an open "ZMesh": no agent may get it */
+/* The untouched profile is an open "WiFi": no agent may get it */
 static void test_profile_unset(void)
 {
 	struct zmeshd_state *st = new_state();
 	uint64_t t = zmesh_mono_ms(), before;
 	char resp[512];
 
-	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "ZMesh");
+	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "WiFi");
 	st->intent.passphrase[0] = '\0';
 	renew_profile_loaded(st);
 	enroll(st, 0x71U);

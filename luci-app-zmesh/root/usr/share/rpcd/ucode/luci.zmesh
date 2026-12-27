@@ -1384,8 +1384,8 @@ function read_local_wireless(net_maps, g, client_meta, acl_mode, acl_set) {
 	const uci = cursor();
 	uci.load('wireless');
 
-	const guest_ssid = g.guest_ssid || 'ZMesh-Guest';
-	const iot_ssid = g.iot_ssid || ((g.ssid || 'ZMesh') + '-IoT');
+	const guest_ssid = g.guest_ssid || 'WiFi-Guest';
+	const iot_ssid = g.iot_ssid || ((g.ssid || 'WiFi') + '-IoT');
 	let count_5g_radios = 0;
 	let has_5gh = false;
 	let primary_driver = 'nl80211';
@@ -2787,7 +2787,7 @@ const methods = {
 			const raw_rs = (type(live.roam_stats) == 'object') ? live.roam_stats : {};
 			const rs_ev = +(raw_rs.total ?? live.roam_events ?? 0);
 			const rs_hooks = +(raw_rs.hooks_executed ?? 0);
-			const ssid_base = (agent_mode && aw && length(aw.ssid)) ? aw.ssid : (g.ssid || live.ssid || 'ZMesh');
+			const ssid_base = (agent_mode && aw && length(aw.ssid)) ? aw.ssid : (g.ssid || live.ssid || 'WiFi');
 			const sfx = g.essid_suffix || '-5G';
 			const ssid_5g_val = (agent_mode && aw && length(aw.ssid_5g)) ? aw.ssid_5g : (g.ssid_5g || (ssid_base + sfx));
 			const arch = (g.arch_mode in VALID_ARCH_MODES) ? g.arch_mode : 'zmesh_hybrid';
@@ -2961,9 +2961,9 @@ const methods = {
 			const g = uci.get_all('zmesh', 'global') || {};
 			const legacy_steer = +(g.roam_rssi_threshold || g.rssi_steer_threshold || -74);
 			let key_val = read_passphrase(g);
-			let ssid_base = g.ssid || 'ZMesh';
+			let ssid_base = g.ssid || 'WiFi';
 			let enc_base = g.encryption || 'sae-mixed';
-			if (length(key_val) == 0 && (!g.ssid || g.ssid == 'ZMesh')) {
+			if (length(key_val) == 0 && (!g.ssid || g.ssid == 'WiFi')) {
 				try {
 					uci.load('wireless');
 					let found_ap = null;
@@ -3067,7 +3067,7 @@ const methods = {
 				iot_key: g.iot_key || '',
 				beacon_interval: +(g.beacon_interval || 100),
 				guest_enabled: g.guest_enabled == '1',
-				guest_ssid: g.guest_ssid || 'ZMesh-Guest',
+				guest_ssid: g.guest_ssid || 'WiFi-Guest',
 				guest_key: g.guest_key || '',
 				guest_duration_hours: +(g.guest_duration_hours || 0),
 				roam_11r_mode: (() => {
@@ -3364,7 +3364,7 @@ const methods = {
 			}
 
 			const guest_en = !!p.guest_enabled;
-			const g_ssid = clean_text(p.guest_ssid || 'ZMesh-Guest', 0);
+			const g_ssid = clean_text(p.guest_ssid || 'WiFi-Guest', 0);
 			const g_key = '' + (p.guest_key ?? '');
 			const g_dur = +(p.guest_duration_hours ?? 0);
 			if (g_dur < 0 || g_dur > 168)

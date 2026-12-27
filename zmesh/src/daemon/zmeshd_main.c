@@ -3792,7 +3792,7 @@ static void send_periodic_discovery(struct zmeshd_state *st)
 /* Is there a Wi-Fi profile to hand out? Not on a unit nobody has set up. */
 static bool profile_is_set(const struct zmeshd_state *st)
 {
-	return st->intent.passphrase[0] != '\0' || strcmp(st->intent.ssid, "ZMesh") != 0;
+	return st->intent.passphrase[0] != '\0' || strcmp(st->intent.ssid, "WiFi") != 0;
 }
 
 #ifndef ZMESH_NO_WSC
@@ -4379,7 +4379,7 @@ static void handle_rx_wsc_m1(struct zmeshd_state *st, const uint8_t src_mac[6],
 		}
 	}
 	/*
-	 * An M2 with the untouched profile would open a network "ZMesh" on the
+	 * An M2 with the untouched profile would open a network "WiFi" on the
 	 * agent, bridged into this LAN. Once a profile is set, renew_tick() asks
 	 * the node for a new M1.
 	 */
@@ -6093,7 +6093,7 @@ static void print_usage(const char *prog)
 		"  --hook-dir <dir>      Roam hooks dir (default %s)\n"
 		"  --bridge <ifname>     LAN bridge interface (default br-lan)\n"
 		"  --role <role>         controller | agent | auto\n"
-		"  --ssid <ssid>         Cluster Wi-Fi SSID (default ZMesh)\n"
+		"  --ssid <ssid>         Cluster Wi-Fi SSID (default WiFi)\n"
 		"  --psk <passphrase>    Cluster Wi-Fi WPA2/WPA3 passphrase\n"
 		"  --encryption <mode>   sae-mixed | psk2 | sae | none (default sae-mixed)\n"
 		"  --ubus-user <user>    Default OpenWrt/QWRT ubus username (default root)\n"
@@ -6154,7 +6154,7 @@ static struct zmeshd_state *zmeshd_state_alloc(void)
 #endif
 	st->role = ZMESH_ROLE_CONTROLLER;
 	st->boot_ms = zmesh_mono_ms();
-	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "ZMesh");
+	(void)snprintf(st->intent.ssid, sizeof(st->intent.ssid), "WiFi");
 	st->intent.akm_mask = parse_encryption_akm("sae-mixed");
 	st->intent.channel_2g = 6U;
 	st->intent.channel_5g = 36U;
@@ -6307,7 +6307,7 @@ int main(int argc, char **argv)
 	}
 
 	if (st->role == ZMESH_ROLE_CONTROLLER &&
-	    (st->intent.passphrase[0] != '\0' || strcmp(st->intent.ssid, "ZMesh") != 0))
+	    (st->intent.passphrase[0] != '\0' || strcmp(st->intent.ssid, "WiFi") != 0))
 		(void)broadcast_autocfg_renew(st);
 #ifndef ZMESH_NO_WSC
 	renew_profile_loaded(st);

@@ -841,7 +841,7 @@ static size_t build_wireless_cfg_json(const struct aimesh_runtime *am,
 	const char *crypto = (strcmp(auth, "open") == 0) ? "none" : "aes";
 	int n;
 
-	zmesh_json_escape(essid, sizeof(essid), host->ssid[0] ? host->ssid : "ZMesh");
+	zmesh_json_escape(essid, sizeof(essid), host->ssid[0] ? host->ssid : "WiFi");
 	zmesh_json_escape(epsk, sizeof(epsk), host->passphrase);
 	n = snprintf(out, out_cap,
 		     "{\"%s\":\"1\",\"cfg_ver\":\"%u\",\"cfg_all\":\"1\","
@@ -1519,7 +1519,7 @@ static void pump_udp_sockets(struct aimesh_runtime *am,
 				(void)snprintf((char *)rsp + 0x88U, 32U, "255.255.255.0");
 				(void)snprintf((char *)rsp + 0xA8U, 32U, "ZWRT");
 				(void)snprintf((char *)rsp + 0xC8U, 32U, "%.31s",
-					       host->ssid[0] ? host->ssid : "ZMesh");
+					       host->ssid[0] ? host->ssid : "WiFi");
 				memcpy(rsp + 0xF9U, host->local_al_mac, 6U);
 				rsp[0xFFU] = 4U; /* CAP controller */
 				rsp[0x110U] = 0x82U;
