@@ -1441,7 +1441,17 @@ function read_local_wireless(net_maps, g, client_meta, acl_mode, acl_set) {
 
 	if (length(radios) == 0) {
 		uci.foreach('wireless', 'wifi-device', (s) => {
-			const b = lc(s.band || '');
+			let b = lc(s.band || '');
+			if (!(b in [ '2g', '5g', '5gh', '6g' ])) {
+				const hw = lc(s.hwmode || '');
+				const ch = +(s.channel || 0);
+				if (ch >= 100)
+					b = '5gh';
+				else if (ch > 14 || (index(hw, 'a') >= 0 && index(hw, 'g') < 0))
+					b = '5g';
+				else
+					b = '2g';
+			}
 			const band = (b == '6g') ? '6G' : ((b == '5g' || b == '5gh') ? '5G' : '2.4G');
 			if (band == '5G') {
 				count_5g_radios++;
@@ -1687,7 +1697,7 @@ function normalize_remote_radios(raw_radios, norm_proto, ov, is_online_node) {
 				txpower_label: txpower_label,
 				chan_util_pct: +(rad.chan_util_pct || 0),
 				sta_count: +(rad.sta_count || 0),
-				disabled: (rad.disabled != null) ? !!rad.disabled : (ov[`${ov_k}_disabled`] == '1'),
+				disabled: (!!rad.disabled) || (ov[`${ov_k}_disabled`] == '1'),
 				supported_channels: (type(rad.supported_channels) == 'array' && length(rad.supported_channels) > 0) ? rad.supported_channels : def_ch,
 				supported_htmodes: (type(rad.supported_htmodes) == 'array' && length(rad.supported_htmodes) > 0) ? rad.supported_htmodes : def_ht
 			});
