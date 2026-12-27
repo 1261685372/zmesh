@@ -1111,6 +1111,27 @@ static void test_pr7_and_issue_regressions(void)
 		assert(tlv_buf[3] == 0x00U && tlv_buf[4] == 0x19U && tlv_buf[5] == 0xC6U);
 		assert(tlv_buf[183] == ZMESH_TLV_VENDOR_SPECIFIC);
 		assert(tlv_buf[186] == 0x02U && tlv_buf[187] == 0x5AU && tlv_buf[188] == 0x4DU);
+
+		/* 3c. Edge cases: no ZMesh-Ext TLV, NULL model/market_sign, long model, NOSPC */
+		{
+			static const uint8_t zte_oui[3] = { 0x00, 0x19, 0xC6 };
+			const struct zmesh_tlv_span *zv;
+
+			assert(zmesh_1905_build_discovery(buf, sizeof(buf), &blen, 201U, al, al, NULL) == ZMESH_OK);
+			assert(zmesh_1905_append_zte_dev_iden_ext(buf, sizeof(buf), &blen, al, NULL, NULL) == ZMESH_OK);
+			assert(zmesh_cmdu_parse(buf, blen, &hdr, &tlvs) == ZMESH_OK);
+			zv = zmesh_tlv_find_vendor(&tlvs, zte_oui);
+			assert(zv != NULL && zv->len == 180U);
+			assert(zv->val[6] == 0x40U && zv->val[7] == 0x00U && zv->val[8] == 0xA5U);
+
+			assert(zmesh_1905_build_discovery(buf, sizeof(buf), &blen, 202U, al, al, NULL) == ZMESH_OK);
+			assert(zmesh_1905_append_zte_dev_iden_ext(buf, blen + 182U, &blen, al, "TestModel", "8000") == ZMESH_ERR_NOSPC);
+			assert(zmesh_1905_append_zte_dev_iden_ext(buf, sizeof(buf), &blen, al,
+								  "ZXHN-LongModelNameExceeding12Bytes", "8000") == ZMESH_OK);
+			assert(zmesh_cmdu_parse(buf, blen, &hdr, &tlvs) == ZMESH_OK);
+			zv = zmesh_tlv_find_vendor(&tlvs, zte_oui);
+			assert(zv != NULL && zv->len > 180U && zv->len <= 227U);
+		}
 	}
 
 	/* 4. Issue #10 & #12: band priority (2.4G not clobbered by multi-band 0x85; 6G 0x8F ch=1 kept; bw=0 stays 0) */
