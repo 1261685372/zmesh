@@ -3775,6 +3775,12 @@ static void send_periodic_discovery(struct zmeshd_state *st)
 	struct zmesh_ext_caps_msg ext;
 	bool has_ext = false;
 
+	/* An agent-mode unit answers no Search and no WSC M1: advertising
+	 * controller caps anyway would only invite agents to pin it as a
+	 * controller that never replies (same rationale as renew notes). */
+	if (!st || st->role != ZMESH_ROLE_CONTROLLER)
+		return;
+
 	fill_ctrl_ext_caps(st, &ext, &has_ext);
 	if (zmesh_1905_build_discovery(buf, sizeof(buf), &len, ++st->mid_seq,
 				       st->net.local_mac, st->net.local_mac,
