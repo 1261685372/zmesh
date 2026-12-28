@@ -200,12 +200,18 @@ return view.extend({
 			var htOpts = [
 				E('option', { 'value': '', 'selected': !curHtOv ? 'selected' : null }, [ _('Follow Global / Keep Current (') + (r.htmode || _('Unreported')) + ')' ])
 			];
+			var seenHt = {};
 			(r.supported_htmodes || [ r.htmode ]).forEach(function(ht) {
-				if (!ht)
+				if (!ht || seenHt[ht])
 					return;
+				seenHt[ht] = true;
 				htOpts.push(E('option', { 'value': ht, 'selected': curHtOv === ht ? 'selected' : null },
 					[ fmtHtLabel(ht) ]));
 			});
+			if (curHtOv && !seenHt[curHtOv]) {
+				htOpts.push(E('option', { 'value': curHtOv, 'selected': 'selected' },
+					[ fmtHtLabel(curHtOv) ]));
+			}
 			var htSel = E('select', { 'class': 'zmesh-select' }, htOpts);
 
 			var pwrDefTxt = r.txpower_label ? r.txpower_label : ((r.txpower && Number(r.txpower) > 0) ? (r.txpower + ' dBm') : _('Auto Power'));

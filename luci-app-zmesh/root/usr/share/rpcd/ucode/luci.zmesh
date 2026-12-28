@@ -614,15 +614,36 @@ function dispatch_global_htmode(uci, local_id, vals, include_empty) {
 			if (!rad)
 				continue;
 			let target_ht = val;
-			const r_eht = !!rad.eht_capable || (index(uc('' + (rad.htmode || '')), 'EHT') == 0);
-			if (index(uc(target_ht), 'EHT') == 0 && !r_eht) {
-				const bw_m = match(target_ht, /([0-9]+)$/);
-				if (bw_m && bw_m[1] != '320')
-					target_ht = 'HE' + bw_m[1];
+			const r_ht = uc('' + (rad.htmode || ''));
+			const r_eht = !!rad.eht_capable || (index(r_ht, 'EHT') == 0);
+			const bw_m = match(target_ht, /([0-9]+)$/);
+			if (bw_m) {
+				let bw = +bw_m[1];
+				if (band == '2g' && bw > 40)
+					bw = 40;
+				if (band == '5g' && bw > 160 && r_ht != 'EHT320')
+					bw = 160;
+				if (index(r_ht, 'EHT') == 0) {
+					/* Preserve Wi-Fi 7 on EHT radios when global width came from a Wi-Fi 6 controller */
+					target_ht = 'EHT' + bw;
+				} else if (index(r_ht, 'VHT') == 0) {
+					if (bw > 160)
+						bw = 160;
+					target_ht = (band == '2g' ? 'HT' : 'VHT') + bw;
+				} else if (index(r_ht, 'HT') == 0) {
+					if (bw > 40)
+						bw = 40;
+					target_ht = 'HT' + bw;
+				} else if (index(uc(target_ht), 'EHT') == 0 && !r_eht) {
+					if (bw > 160)
+						bw = 160;
+					target_ht = 'HE' + bw;
+				}
 			}
 			const rcfg = { band: band, htmode: target_ht };
+			const proto_raw = lc('' + (n.proto_id || n.proto || ''));
 			const ch = +(rad.channel || 0);
-			if (ch > 0)
+			if (ch > 0 && (proto_raw == 'easymesh' || proto_raw == 'xxeasymesh'))
 				rcfg.channel = ch;
 			const rr = call_ctl([ 'node-action', nid, 'radio_cfg', sprintf('%J', rcfg) ]);
 			if (rr.ok)
@@ -1689,7 +1710,7 @@ function infer_bw_from_htmode(htmode, band_key) {
 	return 0;
 }
 
-function normalize_remote_radios(raw_radios, norm_proto, ov, is_online_node) {
+function normalize_remote_radios(raw_radios, norm_proto, ov, is_online_node, node_model) {
 	const is_tp = (norm_proto == 'tplink-easymesh');
 	const is_tp_or_oem = (norm_proto == 'tplink-easymesh' || norm_proto == 'zte-1905');
 	const src = (type(raw_radios) == 'array') ? raw_radios : [];
@@ -1720,7 +1741,11 @@ function normalize_remote_radios(raw_radios, norm_proto, ov, is_online_node) {
 				(raw_bw > 0 ? infer_htmode_from_bw(raw_bw, band_key) : trim('' + (ov[`${ov_k}_htmode`] || '')));
 			const bw_mhz = (raw_bw > 0) ? raw_bw : infer_bw_from_htmode(htmode, band_key);
 			const is_eht = (index(uc(htmode), 'EHT') == 0);
-			const is_eht_cap = is_eht || !!rad.eht_capable;
+			const model_u = uc('' + (node_model || ''));
+			const model_eht = (band_key != '2g') && !!match(model_u, /(^|[^A-Z0-9])(7[DT]R|BE[0-9])/);
+			const is_eht_cap = is_eht || !!rad.eht_capable || model_eht ||
+				(ov[`${ov_k}_eht_capable`] == '1') ||
+				(index(uc('' + (ov[`${ov_k}_htmode`] || '')), 'EHT') == 0);
 
 			const live_pwr = (rad.txpower != null && +rad.txpower > 0) ? +rad.txpower : 0;
 			const txpower = live_pwr > 0 ? live_pwr : (is_tp ? 0 : +(ov[`${ov_k}_txpower`] || 0));
@@ -1778,6 +1803,9 @@ function normalize_remote_radios(raw_radios, norm_proto, ov, is_online_node) {
 		const lv5 = lc(trim('' + (ov.band_5g_power_level || '')));
 		const p2 = is_tp ? 0 : +(ov.band_2g_txpower || 0);
 		const p5 = is_tp ? 0 : +(ov.band_5g_txpower || 0);
+		const f5_eht = !!match(uc('' + (node_model || '')), /(^|[^A-Z0-9])(7[DT]R|BE[0-9])/) ||
+			(ov.band_5g_eht_capable == '1') ||
+			(index(uc('' + (ov.band_5g_htmode || '')), 'EHT') == 0);
 		return [
 			{
 				section: 'radio2g', driver: norm_proto, ruid: '', bssid: '', ssid: '',
@@ -1800,6 +1828,7 @@ function normalize_remote_radios(raw_radios, norm_proto, ov, is_online_node) {
 				channel: ov.band_5g_channel || 'auto',
 				bw_mhz: infer_bw_from_htmode(ov.band_5g_htmode || 'HE160', '5g'),
 				htmode: ov.band_5g_htmode || 'HE160',
+				eht_capable: f5_eht,
 				txpower: p5,
 				power_level: lv5,
 				txpower_label: (p5 > 0) ? '' : power_level_label(lv5),
@@ -1810,8 +1839,10 @@ function normalize_remote_radios(raw_radios, norm_proto, ov, is_online_node) {
 					? [ 'auto', '36', '40', '44', '48', '52', '56', '60', '64', '149', '153', '157', '161', '165' ]
 					: [ 'auto', '36', '40', '44', '48', '52', '56', '60', '64', '100', '104', '108', '112', '116', '120', '124', '128', '132', '136', '140', '144', '149', '153', '157', '161', '165' ],
 				supported_htmodes: is_tp_or_oem
-					? [ 'auto', 'HE160', 'HE80', 'HE40', 'HE20' ]
-					: [ 'EHT160', 'HE160', 'HE80', 'HE40', 'HE20' ]
+					? (f5_eht
+						? [ 'auto', 'EHT160', 'EHT80', 'EHT40', 'EHT20', 'HE160', 'HE80', 'HE40', 'HE20' ]
+						: [ 'auto', 'HE160', 'HE80', 'HE40', 'HE20' ])
+					: [ 'EHT160', 'EHT80', 'EHT40', 'EHT20', 'HE160', 'HE80', 'HE40', 'HE20' ]
 			}
 		];
 	}
@@ -2136,7 +2167,7 @@ function build_topology_nodes(uci, g, live_status, raw_nodes, acl_mode, acl_list
 			model = host;
 
 		const norm_proto = normalize_proto(r.proto_id || r.proto || ov.proto);
-		const r_radios = normalize_remote_radios(r.radios, norm_proto, ov, is_online_node);
+		const r_radios = normalize_remote_radios(r.radios, norm_proto, ov, is_online_node, model);
 		const is_h3c_node = (lc('' + (r.profile_id || '')) == 'h3c_hl202du' ||
 			match(lc('' + (r.vendor || '')), /h3c/) || match(uc('' + (r.model || '')), /HL202/));
 		if (is_h3c_node) {
@@ -3663,10 +3694,13 @@ const methods = {
 						uci.delete('zmesh', sec, `${k}_channel`);
 
 					const ht = trim('' + (p[`${k}_htmode`] ?? ''));
-					if (length(ht) > 0 && match(ht, /^(auto|(HT|VHT|HE|EHT)(20|40|80|160|320))$/))
+					if (length(ht) > 0 && match(ht, /^(auto|(HT|VHT|HE|EHT)(20|40|80|160|320))$/)) {
 						uci.set('zmesh', sec, `${k}_htmode`, ht);
-					else
+						if (index(uc(ht), 'EHT') == 0)
+							uci.set('zmesh', sec, `${k}_eht_capable`, '1');
+					} else {
 						uci.delete('zmesh', sec, `${k}_htmode`);
+					}
 
 					if (p[`${k}_power_level`] != null) {
 						const pl = lc(trim('' + p[`${k}_power_level`]));

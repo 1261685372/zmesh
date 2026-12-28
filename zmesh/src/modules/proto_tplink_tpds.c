@@ -3268,6 +3268,25 @@ static struct zmesh_radio_ir *tp_find_or_add_radio_by_band(struct zmesh_node_ir 
 	return &node->radios[i];
 }
 
+static bool tp_model_is_wifi7(const char *model)
+{
+	const char *p;
+
+	if (!model || !model[0])
+		return false;
+	for (p = model; *p; ++p) {
+		char c0 = (char)toupper((unsigned char)p[0]);
+		char c1 = p[1] ? (char)toupper((unsigned char)p[1]) : '\0';
+		char c2 = (p[1] && p[2]) ? (char)toupper((unsigned char)p[2]) : '\0';
+		bool boundary = (p == model) || !isalnum((unsigned char)p[-1]);
+		if (boundary && c0 == '7' && (c1 == 'D' || c1 == 'T') && c2 == 'R')
+			return true;
+		if (boundary && c0 == 'B' && c1 == 'E' && isdigit((unsigned char)c2))
+			return true;
+	}
+	return false;
+}
+
 static void tp_apply_wlan_band_obj(struct tp_peer_ctx *peer,
 				   struct zmesh_node_ir *node, uint8_t band,
 				   const struct tp_jval *obj)
@@ -3315,6 +3334,11 @@ static void tp_apply_wlan_band_obj(struct tp_peer_ctx *peer,
 		} else if (strcmp(s, "10") == 0) {
 			mode_pfx = "HE";
 			explicit_mode = true;
+			if (band == 1U && tp_model_is_wifi7(node->model)) {
+				r->eht_capable = true;
+				if (peer)
+					peer->eht_5g_seen = true;
+			}
 		}
 	}
 	if (!mode_pfx && r->htmode[0] && strncmp(r->htmode, "EHT", 3U) == 0)
@@ -5391,15 +5415,29 @@ static zmesh_err_t tplink_exec_action(const struct zmesh_mod_host_api *host,
 		}
 		bw_code = tp_parse_bw_code(act->htmode);
 		if (act->band == 1U) {
-			can_mode_switch = peer->eht_5g_seen ||
-					  (rd && (rd->eht_capable ||
-						  strncmp(rd->htmode, "EHT", 3U) == 0)) ||
-					  strcmp(peer->wlan_mode_5g, "10") == 0 ||
-					  strcmp(peer->wlan_mode_5g, "12") == 0;
+			bool mode_verified = (strcmp(peer->wlan_mode_5g, "10") == 0 ||
+					      strcmp(peer->wlan_mode_5g, "12") == 0);
+			bool mode_unknown_enum = (peer->wlan_mode_5g[0] != '\0' && !mode_verified);
+			bool cur_is_eht = (rd && rd->htmode_src >= 2U)
+					  ? (strncmp(rd->htmode, "EHT", 3U) == 0)
+					  : (strcmp(peer->wlan_mode_5g, "12") == 0 ||
+					     (rd && strncmp(rd->htmode, "EHT", 3U) == 0));
+			bool cur_is_he  = (rd && rd->htmode_src >= 2U)
+					  ? (strncmp(rd->htmode, "HE", 2U) == 0)
+					  : (strcmp(peer->wlan_mode_5g, "10") == 0 ||
+					     (rd && strncmp(rd->htmode, "HE", 2U) == 0));
+			can_mode_switch = !mode_unknown_enum &&
+					  (peer->eht_5g_seen ||
+					   (rd && (rd->eht_capable ||
+						   strncmp(rd->htmode, "EHT", 3U) == 0)) ||
+					   strcmp(peer->wlan_mode_5g, "12") == 0 ||
+					   tp_model_is_wifi7(target->model));
 			if (can_mode_switch) {
-				if (strncasecmp(act->htmode, "EHT", 3U) == 0)
+				if (strncasecmp(act->htmode, "EHT", 3U) == 0 &&
+				    (mode_verified || !cur_is_eht))
 					mode_val = "12";
-				else if (strncasecmp(act->htmode, "HE", 2U) == 0)
+				else if (strncasecmp(act->htmode, "HE", 2U) == 0 &&
+					 (mode_verified || !cur_is_he))
 					mode_val = "10";
 			}
 		}

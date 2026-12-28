@@ -1382,29 +1382,30 @@ static int upsert_node_idx(struct zmeshd_state *st,
 					if (sr->bw_mhz > 0U &&
 					    (dr->bw_mhz == 0U || sr->channel > 0U || sr->bw_mhz > dr->bw_mhz))
 						dr->bw_mhz = sr->bw_mhz;
-					if (sr->htmode[0]) {
+					if (sr->htmode[0] &&
+					    !(strcmp(sr->htmode, "auto") == 0 && dr->htmode[0] && dr->bw_mhz > 0U)) {
+						const char *s_pfx = (strncmp(sr->htmode, "EHT", 3U) == 0) ? "EHT" :
+								    ((strncmp(sr->htmode, "VHT", 3U) == 0) ? "VHT" :
+								    ((strncmp(sr->htmode, "HE", 2U) == 0) ? "HE" :
+								    ((strncmp(sr->htmode, "HT", 2U) == 0) ? "HT" : NULL)));
+						const char *d_pfx = (strncmp(dr->htmode, "EHT", 3U) == 0) ? "EHT" :
+								    ((strncmp(dr->htmode, "VHT", 3U) == 0) ? "VHT" :
+								    ((strncmp(dr->htmode, "HE", 2U) == 0) ? "HE" :
+								    ((strncmp(dr->htmode, "HT", 2U) == 0) ? "HT" : NULL)));
 						uint8_t s_src = sr->htmode_src ? sr->htmode_src :
-								((strncmp(sr->htmode, "EHT", 3U) == 0) ? 2U : 1U);
+								((s_pfx && strcmp(s_pfx, "EHT") == 0) ? 2U : 1U);
 						uint8_t d_src = dr->htmode_src ? dr->htmode_src :
-								((strncmp(dr->htmode, "EHT", 3U) == 0) ? 2U : 1U);
+								((d_pfx && strcmp(d_pfx, "EHT") == 0) ? 2U : 1U);
 
 						if (sr->channel == 0U && dr->bw_mhz > sr->bw_mhz) {
 							/* Preserve live bandwidth from 0x8F while updating protocol prefix */
-							if (strncmp(sr->htmode, "EHT", 3U) == 0) {
-								(void)snprintf(dr->htmode, sizeof(dr->htmode), "EHT%u", (unsigned)dr->bw_mhz);
-								dr->htmode_src = s_src;
-							} else if (s_src >= 2U && strncmp(sr->htmode, "HE", 2U) == 0) {
-								(void)snprintf(dr->htmode, sizeof(dr->htmode), "HE%u", (unsigned)dr->bw_mhz);
-								dr->htmode_src = s_src;
-							} else if (!dr->htmode[0]) {
-								(void)snprintf(dr->htmode, sizeof(dr->htmode), "HE%u", (unsigned)dr->bw_mhz);
+							if (s_pfx && (s_src >= 2U || !dr->htmode[0])) {
+								(void)snprintf(dr->htmode, sizeof(dr->htmode), "%s%u", s_pfx, (unsigned)dr->bw_mhz);
 								dr->htmode_src = s_src;
 							}
-						} else if (strncmp(dr->htmode, "EHT", 3U) == 0 &&
-							   strncmp(sr->htmode, "HE", 2U) == 0 &&
-							   s_src < d_src) {
-							/* Bandwidth-only 0x8F update must not clobber explicit EHT */
-							(void)snprintf(dr->htmode, sizeof(dr->htmode), "EHT%u", (unsigned)dr->bw_mhz);
+						} else if (d_pfx && s_src < d_src && dr->bw_mhz > 0U) {
+							/* Bandwidth-only 0x8F update must not clobber explicit protocol prefix */
+							(void)snprintf(dr->htmode, sizeof(dr->htmode), "%s%u", d_pfx, (unsigned)dr->bw_mhz);
 						} else {
 							(void)snprintf(dr->htmode, sizeof(dr->htmode), "%s", sr->htmode);
 							dr->htmode_src = s_src;
