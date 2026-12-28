@@ -1377,21 +1377,37 @@ static int upsert_node_idx(struct zmeshd_state *st,
 						if (dr->band_src < 3U)
 							dr->band_src = 3U;
 					}
+					if (sr->eht_capable || strncmp(sr->htmode, "EHT", 3U) == 0)
+						dr->eht_capable = true;
 					if (sr->bw_mhz > 0U &&
 					    (dr->bw_mhz == 0U || sr->channel > 0U || sr->bw_mhz > dr->bw_mhz))
 						dr->bw_mhz = sr->bw_mhz;
 					if (sr->htmode[0]) {
+						uint8_t s_src = sr->htmode_src ? sr->htmode_src :
+								((strncmp(sr->htmode, "EHT", 3U) == 0) ? 2U : 1U);
+						uint8_t d_src = dr->htmode_src ? dr->htmode_src :
+								((strncmp(dr->htmode, "EHT", 3U) == 0) ? 2U : 1U);
+
 						if (sr->channel == 0U && dr->bw_mhz > sr->bw_mhz) {
-							/* Preserve live bandwidth from 0x8F while upgrading prefix (e.g. HE80 -> EHT80) */
-							if (strncmp(sr->htmode, "EHT", 3U) == 0)
+							/* Preserve live bandwidth from 0x8F while updating protocol prefix */
+							if (strncmp(sr->htmode, "EHT", 3U) == 0) {
 								(void)snprintf(dr->htmode, sizeof(dr->htmode), "EHT%u", (unsigned)dr->bw_mhz);
-							else if (!dr->htmode[0])
+								dr->htmode_src = s_src;
+							} else if (s_src >= 2U && strncmp(sr->htmode, "HE", 2U) == 0) {
 								(void)snprintf(dr->htmode, sizeof(dr->htmode), "HE%u", (unsigned)dr->bw_mhz);
+								dr->htmode_src = s_src;
+							} else if (!dr->htmode[0]) {
+								(void)snprintf(dr->htmode, sizeof(dr->htmode), "HE%u", (unsigned)dr->bw_mhz);
+								dr->htmode_src = s_src;
+							}
 						} else if (strncmp(dr->htmode, "EHT", 3U) == 0 &&
-							   strncmp(sr->htmode, "HE", 2U) == 0) {
+							   strncmp(sr->htmode, "HE", 2U) == 0 &&
+							   s_src < d_src) {
+							/* Bandwidth-only 0x8F update must not clobber explicit EHT */
 							(void)snprintf(dr->htmode, sizeof(dr->htmode), "EHT%u", (unsigned)dr->bw_mhz);
 						} else {
 							(void)snprintf(dr->htmode, sizeof(dr->htmode), "%s", sr->htmode);
+							dr->htmode_src = s_src;
 						}
 					}
 					if (sr->txpower != 0)
@@ -4900,11 +4916,13 @@ static size_t format_nodes_json(const struct zmeshd_state *st, char *out, size_t
 			n = snprintf(out + pos, out_sz - pos,
 				     "%s{\"ruid\":\"%s\",\"bssid\":\"%s\",\"band\":\"%s\","
 				     "\"channel\":%u,\"bw_mhz\":%u,\"htmode\":\"%s\","
+				     "\"eht_capable\":%s,"
 				     "\"txpower\":%d,\"power_level\":\"%s\","
 				     "\"txpower_label\":\"%s\",\"chan_util_pct\":%u,"
 				     "\"sta_count\":%u,\"disabled\":%s,\"ssid\":\"%s\"}",
 				     (r > 0U) ? "," : "", ruid_s, bssid_s, band_name(rd->band),
 				     (unsigned)rd->channel, (unsigned)rd->bw_mhz, eht,
+				     (rd->eht_capable || strncmp(rd->htmode, "EHT", 3U) == 0) ? "true" : "false",
 				     (int)rd->txpower, epwr, etxlbl,
 				     (unsigned)rd->chan_util_pct, (unsigned)rd->sta_count,
 				     rd->disabled ? "true" : "false", essid);

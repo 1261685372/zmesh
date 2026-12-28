@@ -1258,17 +1258,34 @@ static uint16_t opclass_to_bw_mhz(uint8_t oc)
 static void fill_radio_htmode(struct zmesh_radio_ir *r, uint16_t mtype)
 {
 	const char *pfx = "HE";
+	uint8_t src = 1U;
 
 	if (!r || r->bw_mhz == 0U)
 		return;
-	if (mtype == 0x0109U || r->bw_mhz >= 320U)
+	if (mtype == 0x0109U || r->bw_mhz >= 320U) {
 		pfx = "EHT";
-	else if (mtype == 0x0108U)
+		src = 2U;
+		r->eht_capable = true;
+	} else if (mtype == 0x0108U || mtype == 0x0118U) {
 		pfx = "HE";
-	else if (mtype == 0x0105U)
+		src = 2U;
+	} else if (mtype == 0x0105U) {
 		pfx = "VHT";
-	else if (mtype == 0x0103U || mtype == 0x0104U)
+		src = 2U;
+	} else if (mtype == 0x0103U || mtype == 0x0104U) {
 		pfx = "HT";
+		src = 2U;
+	} else if (r->htmode_src >= 2U && r->htmode[0]) {
+		/* Keep authoritative protocol prefix when updating bandwidth from 0x8F */
+		if (strncmp(r->htmode, "EHT", 3U) == 0)
+			pfx = "EHT";
+		else if (strncmp(r->htmode, "VHT", 3U) == 0)
+			pfx = "VHT";
+		else if (strncmp(r->htmode, "HT", 2U) == 0)
+			pfx = "HT";
+		src = r->htmode_src;
+	}
+	r->htmode_src = src;
 	(void)snprintf(r->htmode, sizeof(r->htmode), "%s%u", pfx, (unsigned)r->bw_mhz);
 }
 
@@ -1391,7 +1408,7 @@ void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 				pos += 9U;
 				if (pos + mlen > t->len)
 					break;
-				if (mtype >= 0x0100U && mtype <= 0x010FU) {
+				if ((mtype >= 0x0100U && mtype <= 0x010FU) || mtype == 0x0118U) {
 					uint8_t det_band = 0U;
 					uint8_t det_src = 0U;
 					uint8_t det_ch = 0U;

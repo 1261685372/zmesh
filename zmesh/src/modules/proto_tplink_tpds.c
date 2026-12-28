@@ -108,6 +108,8 @@ struct tp_peer_ctx {
 	bool     mapd_no_guest;
 	bool     has_mapd_seen;
 	bool     topo_sync_sent;
+	bool     eht_5g_seen;
+	char     wlan_mode_5g[8];
 	uint64_t last_seen_ms;
 	uint64_t last_54_sent_ms;
 	uint64_t pw_ok_ms;
@@ -3266,13 +3268,16 @@ static struct zmesh_radio_ir *tp_find_or_add_radio_by_band(struct zmesh_node_ir 
 	return &node->radios[i];
 }
 
-static void tp_apply_wlan_band_obj(struct zmesh_node_ir *node, uint8_t band,
+static void tp_apply_wlan_band_obj(struct tp_peer_ctx *peer,
+				   struct zmesh_node_ir *node, uint8_t band,
 				   const struct tp_jval *obj)
 {
 	struct zmesh_radio_ir *r;
 	struct tp_jval v;
 	char s[48];
 	long iv;
+	const char *mode_pfx = NULL;
+	bool explicit_mode = false;
 
 	if (!node || !obj || obj->type != '{')
 		return;
@@ -3298,30 +3303,64 @@ static void tp_apply_wlan_band_obj(struct zmesh_node_ir *node, uint8_t band,
 		if (iv > 0L && iv <= 255L)
 			r->channel = (uint8_t)iv;
 	}
+	if (tp_js_obj_get(obj, "mode", &v) && tp_js_as_str(&v, s, sizeof(s))) {
+		if (band == 1U && peer)
+			tp_copy_str(peer->wlan_mode_5g, sizeof(peer->wlan_mode_5g), s);
+		if (strcmp(s, "12") == 0) {
+			mode_pfx = "EHT";
+			explicit_mode = true;
+			r->eht_capable = true;
+			if (band == 1U && peer)
+				peer->eht_5g_seen = true;
+		} else if (strcmp(s, "10") == 0) {
+			mode_pfx = "HE";
+			explicit_mode = true;
+		}
+	}
+	if (!mode_pfx && r->htmode[0] && strncmp(r->htmode, "EHT", 3U) == 0)
+		mode_pfx = "EHT";
 	if ((tp_js_obj_get(obj, "bandwidth", &v) || tp_js_obj_get(obj, "htmode", &v)) &&
 	    tp_js_as_str(&v, s, sizeof(s))) {
+		const char *pfx = mode_pfx ? mode_pfx : "HE";
 		if (strcmp(s, "1") == 0 || strcmp(s, "20") == 0 || tp_strcasecmp(s, "HT20") == 0 ||
-		    tp_strcasecmp(s, "HE20") == 0 || tp_strcasecmp(s, "VHT20") == 0) {
+		    tp_strcasecmp(s, "HE20") == 0 || tp_strcasecmp(s, "VHT20") == 0 ||
+		    tp_strcasecmp(s, "EHT20") == 0) {
 			r->bw_mhz = 20U;
-			tp_copy_str(r->htmode, sizeof(r->htmode), "HE20");
+			(void)snprintf(r->htmode, sizeof(r->htmode), "%s20", pfx);
+			r->htmode_src = explicit_mode ? 2U : 1U;
 		} else if (strcmp(s, "2") == 0 || strcmp(s, "40") == 0 || tp_strcasecmp(s, "HT40") == 0 ||
-			   tp_strcasecmp(s, "HE40") == 0 || tp_strcasecmp(s, "VHT40") == 0) {
+			   tp_strcasecmp(s, "HE40") == 0 || tp_strcasecmp(s, "VHT40") == 0 ||
+			   tp_strcasecmp(s, "EHT40") == 0) {
 			r->bw_mhz = 40U;
-			tp_copy_str(r->htmode, sizeof(r->htmode), "HE40");
+			(void)snprintf(r->htmode, sizeof(r->htmode), "%s40", pfx);
+			r->htmode_src = explicit_mode ? 2U : 1U;
 		} else if (strcmp(s, "3") == 0 || strcmp(s, "80") == 0 ||
-			   tp_strcasecmp(s, "HE80") == 0 || tp_strcasecmp(s, "VHT80") == 0) {
+			   tp_strcasecmp(s, "HE80") == 0 || tp_strcasecmp(s, "VHT80") == 0 ||
+			   tp_strcasecmp(s, "EHT80") == 0) {
 			r->bw_mhz = 80U;
-			tp_copy_str(r->htmode, sizeof(r->htmode), "HE80");
+			(void)snprintf(r->htmode, sizeof(r->htmode), "%s80", pfx);
+			r->htmode_src = explicit_mode ? 2U : 1U;
 		} else if (strcmp(s, "4") == 0 || strcmp(s, "5") == 0 || strcmp(s, "160") == 0 ||
-			   tp_strcasecmp(s, "HE160") == 0 || tp_strcasecmp(s, "VHT160") == 0) {
+			   tp_strcasecmp(s, "HE160") == 0 || tp_strcasecmp(s, "VHT160") == 0 ||
+			   tp_strcasecmp(s, "EHT160") == 0) {
 			r->bw_mhz = 160U;
-			tp_copy_str(r->htmode, sizeof(r->htmode), "HE160");
+			(void)snprintf(r->htmode, sizeof(r->htmode), "%s160", pfx);
+			r->htmode_src = explicit_mode ? 2U : 1U;
 		} else if (strcmp(s, "0") == 0 || tp_strcasecmp(s, "auto") == 0) {
-			if (!r->htmode[0])
+			if (explicit_mode && r->bw_mhz > 0U) {
+				(void)snprintf(r->htmode, sizeof(r->htmode), "%s%u",
+					       pfx, (unsigned)r->bw_mhz);
+				r->htmode_src = 2U;
+			} else if (!r->htmode[0]) {
 				tp_copy_str(r->htmode, sizeof(r->htmode), "auto");
+			}
 		} else {
 			tp_copy_str(r->htmode, sizeof(r->htmode), s);
 		}
+	} else if (explicit_mode && r->bw_mhz > 0U) {
+		(void)snprintf(r->htmode, sizeof(r->htmode), "%s%u",
+			       mode_pfx, (unsigned)r->bw_mhz);
+		r->htmode_src = 2U;
 	}
 	if (tp_js_obj_get(obj, "enable", &v) && tp_js_as_str(&v, s, sizeof(s))) {
 		r->disabled = (strcmp(s, "0") == 0 || tp_strcasecmp(s, "off") == 0 ||
@@ -3333,7 +3372,9 @@ static void tp_apply_wlan_band_obj(struct zmesh_node_ir *node, uint8_t band,
 		tp_copy_str(r->ssid, sizeof(r->ssid), s);
 }
 
-static void tp_parse_wlan_json(struct zmesh_node_ir *node, const struct tp_jval *root)
+static void tp_parse_wlan_json(struct tp_peer_ctx *peer,
+			       struct zmesh_node_ir *node,
+			       const struct tp_jval *root)
 {
 	struct tp_jval wl = *root, tmp;
 
@@ -3342,9 +3383,9 @@ static void tp_parse_wlan_json(struct zmesh_node_ir *node, const struct tp_jval 
 	if (wl.type != '{')
 		return;
 	if (tp_js_obj_get(&wl, "wlan_host_2g", &tmp) && tmp.type == '{')
-		tp_apply_wlan_band_obj(node, 0U, &tmp);
+		tp_apply_wlan_band_obj(peer, node, 0U, &tmp);
 	if (tp_js_obj_get(&wl, "wlan_host_5g", &tmp) && tmp.type == '{')
-		tp_apply_wlan_band_obj(node, 1U, &tmp);
+		tp_apply_wlan_band_obj(peer, node, 1U, &tmp);
 }
 
 static void tp_report_cached_wifi_sta(const struct zmesh_mod_host_api *host,
@@ -3901,7 +3942,7 @@ static void tp_handle_sub6a_json(const struct zmesh_mod_host_api *host,
 			peer->wlan_no_bs = true;
 			tp_send_wlan_get(host, peer);
 		} else if (parsed_json && node) {
-			tp_parse_wlan_json(node, &root);
+			tp_parse_wlan_json(peer, node, &root);
 		}
 	} else if (strcmp(rid, "wlan_set") == 0 || strcmp(rid, "wlan_set_2") == 0 ||
 		   strcmp(rid, "wlan_set_c") == 0) {
@@ -5324,23 +5365,61 @@ static zmesh_err_t tplink_exec_action(const struct zmesh_mod_host_api *host,
 		       ? ZMESH_OK : ZMESH_ERR_IO;
 	}
 	case ZMESH_ACT_RADIO_CFG: {
-		int bw_code;
+		int bw_code, cur_bw_code = -1;
 		const char *bname;
-		char rid[16], fields[96], json[192];
+		const char *mode_val = NULL;
+		const struct zmesh_radio_ir *rd = NULL;
+		bool can_mode_switch = false;
+		char rid[16], fields[128], json[224];
 		size_t foff = 0U;
+		uint8_t ri;
 		int n;
 
 		if (act->band > 1U || act->channel > 196U)
 			return ZMESH_ERR_INVAL;
+		for (ri = 0U; ri < target->radio_count && ri < ZMESH_MAX_RADIOS; ++ri) {
+			if (target->radios[ri].present && target->radios[ri].band == act->band) {
+				rd = &target->radios[ri];
+				break;
+			}
+		}
+		if (rd && rd->bw_mhz > 0U) {
+			if (rd->bw_mhz == 20U) cur_bw_code = 1;
+			else if (rd->bw_mhz == 40U) cur_bw_code = 2;
+			else if (rd->bw_mhz == 80U) cur_bw_code = 3;
+			else if (rd->bw_mhz == 160U) cur_bw_code = 4;
+		}
 		bw_code = tp_parse_bw_code(act->htmode);
-		n = snprintf(fields + foff, sizeof(fields) - foff,
-			     "\"channel\":\"%u\"", (unsigned)act->channel);
-		if (n > 0 && (size_t)n < sizeof(fields) - foff)
-			foff += (size_t)n;
-		if (bw_code >= 0) {
+		if (act->band == 1U) {
+			can_mode_switch = peer->eht_5g_seen ||
+					  (rd && (rd->eht_capable ||
+						  strncmp(rd->htmode, "EHT", 3U) == 0)) ||
+					  strcmp(peer->wlan_mode_5g, "10") == 0 ||
+					  strcmp(peer->wlan_mode_5g, "12") == 0;
+			if (can_mode_switch) {
+				if (strncasecmp(act->htmode, "EHT", 3U) == 0)
+					mode_val = "12";
+				else if (strncasecmp(act->htmode, "HE", 2U) == 0)
+					mode_val = "10";
+			}
+		}
+		if (act->channel_set || act->channel > 0U || (!mode_val && bw_code < 0)) {
+			n = snprintf(fields + foff, sizeof(fields) - foff,
+				     "\"channel\":\"%u\"", (unsigned)act->channel);
+			if (n > 0 && (size_t)n < sizeof(fields) - foff)
+				foff += (size_t)n;
+		}
+		if (bw_code >= 0 && !(mode_val && cur_bw_code > 0 && bw_code == cur_bw_code)) {
 			n = snprintf(fields + foff, sizeof(fields) - foff,
 				     "%s\"bandwidth\":\"%d\"",
 				     (foff > 0U) ? "," : "", bw_code);
+			if (n > 0 && (size_t)n < sizeof(fields) - foff)
+				foff += (size_t)n;
+		}
+		if (mode_val) {
+			n = snprintf(fields + foff, sizeof(fields) - foff,
+				     "%s\"mode\":\"%s\"",
+				     (foff > 0U) ? "," : "", mode_val);
 			if (n > 0 && (size_t)n < sizeof(fields) - foff)
 				foff += (size_t)n;
 		}

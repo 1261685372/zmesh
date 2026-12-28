@@ -187,6 +187,16 @@ return view.extend({
 			var chNote = r.channel_unsupported ? E('div', { 'class': 'zmesh-sub', 'style': 'color:var(--zmesh-warn,#b26a00);margin-top:2px;' }, r.channel_note || _('This band channel cannot be changed by the vendor firmware')) : '';
 
 			var curHtOv = curOv[k + '_htmode'] || '';
+			function fmtHtLabel(ht) {
+				if (ht === 'auto')
+					return _('Auto Bandwidth (Auto)');
+				var m = /^(EHT|HE|VHT|HT)(\d+)$/i.exec(String(ht || ''));
+				if (!m)
+					return ht;
+				var gen = m[1].toUpperCase();
+				var proto = (gen === 'EHT') ? 'Wi-Fi 7' : ((gen === 'HE') ? 'Wi-Fi 6' : ((gen === 'VHT') ? 'Wi-Fi 5' : 'Wi-Fi 4'));
+				return gen + m[2] + ' (' + proto + ' · ' + m[2] + ' MHz)';
+			}
 			var htOpts = [
 				E('option', { 'value': '', 'selected': !curHtOv ? 'selected' : null }, [ _('Follow Global / Keep Current (') + (r.htmode || _('Unreported')) + ')' ])
 			];
@@ -194,7 +204,7 @@ return view.extend({
 				if (!ht)
 					return;
 				htOpts.push(E('option', { 'value': ht, 'selected': curHtOv === ht ? 'selected' : null },
-					[ ht === 'auto' ? _('Auto Bandwidth (Auto)') : ht ]));
+					[ fmtHtLabel(ht) ]));
 			});
 			var htSel = E('select', { 'class': 'zmesh-select' }, htOpts);
 

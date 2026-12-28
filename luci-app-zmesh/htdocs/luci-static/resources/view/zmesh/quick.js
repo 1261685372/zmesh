@@ -78,9 +78,11 @@ return view.extend({
 				});
 			}
 			var caps = (rad && Array.isArray(rad.supported_htmodes)) ? rad.supported_htmodes : [];
-			function pick(list) {
+			function pick(list, fallback) {
+				if (!caps.length)
+					return fallback || list[0] || '';
 				for (var i = 0; i < list.length; i++)
-					if (!caps.length || caps.indexOf(list[i]) >= 0)
+					if (caps.indexOf(list[i]) >= 0)
 						return list[i];
 				return '';
 			}
@@ -92,13 +94,13 @@ return view.extend({
 				opts.push(E('option', { 'value': val, 'selected': curVal === val ? 'selected' : null }, label));
 			}
 			if (bandKey === '2g') {
-				add(pick(['HE20', 'HT20']), '20 MHz');
-				add(pick(['HE40', 'HT40']), '40 MHz');
+				add(pick(['EHT20', 'HE20', 'HT20'], 'HE20'), '20 MHz');
+				add(pick(['EHT40', 'HE40', 'HT40'], 'HE40'), '40 MHz');
 			} else {
-				add(pick(['HE20', 'VHT20']), '20 MHz');
-				add(pick(['HE40', 'VHT40']), '40 MHz');
-				add(pick(['HE80', 'VHT80']), '80 MHz');
-				add(pick(['HE160', 'EHT160', 'VHT160']), '160 MHz');
+				add(pick(['EHT20', 'HE20', 'VHT20'], 'HE20'), '20 MHz');
+				add(pick(['EHT40', 'HE40', 'VHT40'], 'HE40'), '40 MHz');
+				add(pick(['EHT80', 'HE80', 'VHT80'], 'HE80'), '80 MHz');
+				add(pick(['EHT160', 'HE160', 'VHT160'], 'HE160'), '160 MHz');
 				if (caps.indexOf('EHT320') >= 0)
 					add('EHT320', '320 MHz');
 			}

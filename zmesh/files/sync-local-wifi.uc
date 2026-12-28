@@ -392,6 +392,11 @@ for (let r in radios) {
 	const ht_glob = trim('' + (g[`band_${band}_htmode`] || ''));
 	const ht_eff = length(ht_ov) > 0 ? ht_ov : ht_glob;
 	if (length(ht_eff) > 0 && ht_eff != 'auto') {
+		if (uci.get('wireless', dev, 'zmesh_orig_htmode') == null) {
+			const cur_ht = uci.get('wireless', dev, 'htmode');
+			uci.set('wireless', dev, 'zmesh_orig_htmode', cur_ht != null ? ('' + cur_ht) : '__unset__');
+			changed = true;
+		}
 		set_if_diff(dev, 'htmode', ht_eff);
 	} else {
 		const orig_ht = uci.get('wireless', dev, 'zmesh_orig_htmode');

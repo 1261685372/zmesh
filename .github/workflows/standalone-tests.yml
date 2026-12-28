@@ -10,6 +10,14 @@ on:
       - 'zmesh/tests/**'
       - 'zmesh/Makefile.standalone'
       - '.github/workflows/standalone-tests.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'zmesh/src/**'
+      - 'zmesh/include/**'
+      - 'zmesh/tests/**'
+      - 'zmesh/Makefile.standalone'
+      - '.github/workflows/standalone-tests.yml'
 
 jobs:
   test:
