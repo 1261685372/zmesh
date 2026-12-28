@@ -1393,9 +1393,9 @@ static int upsert_node_idx(struct zmeshd_state *st,
 								    ((strncmp(dr->htmode, "HE", 2U) == 0) ? "HE" :
 								    ((strncmp(dr->htmode, "HT", 2U) == 0) ? "HT" : NULL)));
 						uint8_t s_src = sr->htmode_src ? sr->htmode_src :
-								((s_pfx && strcmp(s_pfx, "EHT") == 0) ? 2U : 1U);
+								((s_pfx && strcmp(s_pfx, "HE") != 0) ? 2U : 1U);
 						uint8_t d_src = dr->htmode_src ? dr->htmode_src :
-								((d_pfx && strcmp(d_pfx, "EHT") == 0) ? 2U : 1U);
+								((d_pfx && strcmp(d_pfx, "HE") != 0) ? 2U : 1U);
 
 						if (sr->channel == 0U && dr->bw_mhz > sr->bw_mhz) {
 							/* Preserve live bandwidth from 0x8F while updating protocol prefix */

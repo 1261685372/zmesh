@@ -569,6 +569,46 @@ function zmesh_call_ready(args) {
 	return r;
 }
 
+function adapt_global_htmode(val, band, rad, nov, node_model) {
+	let target_ht = trim('' + (val ?? ''));
+	if (!length(target_ht))
+		return target_ht;
+	const r_ht = uc('' + ((rad && rad.htmode) || ''));
+	const model_u = uc('' + (node_model || ''));
+	const model_eht = (band != '2g') && !!match(model_u, /(^|[^A-Z0-9])(7[DT]R|BE[0-9])/);
+	const r_eht = !!(rad && rad.eht_capable) || (index(r_ht, 'EHT') == 0) || model_eht ||
+		!!(nov && nov[`band_${band}_eht_capable`] == '1');
+	const bw_m = match(target_ht, /([0-9]+)$/);
+	if (bw_m) {
+		let bw = +bw_m[1];
+		if (band == '2g' && bw > 40)
+			bw = 40;
+		if (band == '5g' && bw > 160 && r_ht != 'EHT320')
+			bw = 160;
+		if (index(r_ht, 'EHT') == 0) {
+			/* Preserve Wi-Fi 7 on EHT radios when global width came from a Wi-Fi 6 controller */
+			target_ht = 'EHT' + bw;
+		} else if (index(r_ht, 'VHT') == 0) {
+			if (bw > 160)
+				bw = 160;
+			target_ht = (band == '2g' ? 'HT' : 'VHT') + bw;
+		} else if (index(r_ht, 'HT') == 0) {
+			if (bw > 40)
+				bw = 40;
+			target_ht = 'HT' + bw;
+		} else if (index(uc(target_ht), 'EHT') == 0 && !r_eht) {
+			if (bw > 160)
+				bw = 160;
+			target_ht = 'HE' + bw;
+		} else {
+			const pfx_m = match(uc(target_ht), /^([A-Z]+)/);
+			if (pfx_m)
+				target_ht = pfx_m[1] + bw;
+		}
+	}
+	return target_ht;
+}
+
 /* Push global channel-width defaults to online remote nodes that support
  * radio_cfg. Per-node band_*_htmode overrides always win. */
 function dispatch_global_htmode(uci, local_id, vals, include_empty) {
@@ -613,33 +653,7 @@ function dispatch_global_htmode(uci, local_id, vals, include_empty) {
 			}
 			if (!rad)
 				continue;
-			let target_ht = val;
-			const r_ht = uc('' + (rad.htmode || ''));
-			const r_eht = !!rad.eht_capable || (index(r_ht, 'EHT') == 0);
-			const bw_m = match(target_ht, /([0-9]+)$/);
-			if (bw_m) {
-				let bw = +bw_m[1];
-				if (band == '2g' && bw > 40)
-					bw = 40;
-				if (band == '5g' && bw > 160 && r_ht != 'EHT320')
-					bw = 160;
-				if (index(r_ht, 'EHT') == 0) {
-					/* Preserve Wi-Fi 7 on EHT radios when global width came from a Wi-Fi 6 controller */
-					target_ht = 'EHT' + bw;
-				} else if (index(r_ht, 'VHT') == 0) {
-					if (bw > 160)
-						bw = 160;
-					target_ht = (band == '2g' ? 'HT' : 'VHT') + bw;
-				} else if (index(r_ht, 'HT') == 0) {
-					if (bw > 40)
-						bw = 40;
-					target_ht = 'HT' + bw;
-				} else if (index(uc(target_ht), 'EHT') == 0 && !r_eht) {
-					if (bw > 160)
-						bw = 160;
-					target_ht = 'HE' + bw;
-				}
-			}
+			const target_ht = adapt_global_htmode(val, band, rad, nov, n.model);
 			const rcfg = { band: band, htmode: target_ht };
 			const proto_raw = lc('' + (n.proto_id || n.proto || ''));
 			const ch = +(rad.channel || 0);
@@ -3743,6 +3757,19 @@ const methods = {
 				const is_remote = (!alias_only && valid_mac(nid) && nid != local_id);
 
 				if (is_remote) {
+					let remote_node = null;
+					const cur_ov = uci.get_all('zmesh', sec) || {};
+					if (!power_only) {
+						const nr = call_ctl([ 'nodes' ]);
+						if (nr.ok && nr.result && type(nr.result.nodes) == 'array') {
+							for (let rn in nr.result.nodes) {
+								if (type(rn) == 'object' && normalize_node_id(rn.node_id || rn.al_mac) == nid) {
+									remote_node = rn;
+									break;
+								}
+							}
+						}
+					}
 					for (let b in [ '2g', '5g', '5gh', '6g' ]) {
 						const k = `band_${b}`;
 						const rpc_band = (b == '5gh') ? '5g' : b;
@@ -3782,10 +3809,30 @@ const methods = {
 									rcfg.channel = (ch == 'auto') ? 0 : +ch;
 								else if (ch_changed)
 									rcfg.channel = 0;
-								if (ht != null && length(ht) > 0)
+								if (ht != null && length(ht) > 0) {
 									rcfg.htmode = ht;
-								else if (ht_changed)
-									rcfg.htmode = 'auto';
+								} else if (ht_changed) {
+									const glob_ht = (b == '2g' || b == '5g') ? trim('' + (g[`band_${b}_htmode`] || '')) : '';
+									if (length(glob_ht) > 0 && glob_ht != 'auto') {
+										let cur_rad = null;
+										const r_list = (remote_node && type(remote_node.radios) == 'array') ? remote_node.radios : [];
+										for (let rr in r_list) {
+											const rb = lc('' + (rr.band || ''));
+											const rsb = lc('' + (rr.subband || ''));
+											if (b == '2g' && (rb == '2g' || rb == '2.4g')) {
+												cur_rad = rr;
+												break;
+											}
+											if (b == '5g' && rb == '5g' && rsb != '5gh') {
+												cur_rad = rr;
+												break;
+											}
+										}
+										rcfg.htmode = adapt_global_htmode(glob_ht, b, cur_rad, cur_ov, remote_node ? remote_node.model : '');
+									} else {
+										rcfg.htmode = 'auto';
+									}
+								}
 								if (dis != null && dis_changed)
 									rcfg.disabled = dis;
 								const r_rc = zmesh_call_ready([ 'node-action', nid, 'radio_cfg', sprintf('%J', rcfg) ]);

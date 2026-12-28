@@ -2913,6 +2913,40 @@ static struct tp_sta_cache *tp_sta_cache_get(struct tp_peer_ctx *peer,
 	return &peer->sta_cache[oldest_i];
 }
 
+static bool tp_model_is_wifi7(const char *model)
+{
+	const char *p;
+
+	if (!model || !model[0])
+		return false;
+	for (p = model; *p; ++p) {
+		char c0 = (char)toupper((unsigned char)p[0]);
+		char c1 = p[1] ? (char)toupper((unsigned char)p[1]) : '\0';
+		char c2 = (p[1] && p[2]) ? (char)toupper((unsigned char)p[2]) : '\0';
+		bool boundary = (p == model) || !isalnum((unsigned char)p[-1]);
+		if (boundary && c0 == '7' && (c1 == 'D' || c1 == 'T') && c2 == 'R')
+			return true;
+		if (boundary && c0 == 'B' && c1 == 'E' && isdigit((unsigned char)c2))
+			return true;
+	}
+	return false;
+}
+
+static void tp_mark_wifi7_caps(struct tp_peer_ctx *peer,
+			       struct zmesh_node_ir *node)
+{
+	uint8_t ri;
+
+	if (!node || !tp_model_is_wifi7(node->model))
+		return;
+	if (peer)
+		peer->eht_5g_seen = true;
+	for (ri = 0U; ri < node->radio_count && ri < ZMESH_MAX_RADIOS; ++ri) {
+		if (node->radios[ri].present && node->radios[ri].band >= 1U)
+			node->radios[ri].eht_capable = true;
+	}
+}
+
 static void tp_parse_dev_info_json(struct tp_peer_ctx *peer,
 				   struct zmesh_node_ir *node,
 				   const struct tp_jval *root)
@@ -2948,8 +2982,10 @@ static void tp_parse_dev_info_json(struct tp_peer_ctx *peer,
 		tp_copy_str(node->fw_ver, sizeof(node->fw_ver), buf);
 	if (tp_js_get_first_str(&info, hw_k, 4U, buf, sizeof(buf)))
 		tp_copy_str(node->hw_ver, sizeof(node->hw_ver), buf);
-	if (tp_js_get_first_str(&info, mod_k, 5U, buf, sizeof(buf)))
+	if (tp_js_get_first_str(&info, mod_k, 5U, buf, sizeof(buf))) {
 		tp_copy_str(node->model, sizeof(node->model), buf);
+		tp_mark_wifi7_caps(peer, node);
+	}
 	if (tp_js_get_first_str(&info, ip_k, 2U, buf, sizeof(buf)) &&
 	    strcmp(buf, "0.0.0.0") != 0 && strcmp(buf, "::") != 0)
 		tp_copy_str(node->mgmt_ip, sizeof(node->mgmt_ip), buf);
@@ -3266,25 +3302,6 @@ static struct zmesh_radio_ir *tp_find_or_add_radio_by_band(struct zmesh_node_ir 
 	(void)snprintf(node->radios[i].ifname, sizeof(node->radios[i].ifname),
 		       "%s", (band == 0U) ? "wlan_2g" : "wlan_5g");
 	return &node->radios[i];
-}
-
-static bool tp_model_is_wifi7(const char *model)
-{
-	const char *p;
-
-	if (!model || !model[0])
-		return false;
-	for (p = model; *p; ++p) {
-		char c0 = (char)toupper((unsigned char)p[0]);
-		char c1 = p[1] ? (char)toupper((unsigned char)p[1]) : '\0';
-		char c2 = (p[1] && p[2]) ? (char)toupper((unsigned char)p[2]) : '\0';
-		bool boundary = (p == model) || !isalnum((unsigned char)p[-1]);
-		if (boundary && c0 == '7' && (c1 == 'D' || c1 == 'T') && c2 == 'R')
-			return true;
-		if (boundary && c0 == 'B' && c1 == 'E' && isdigit((unsigned char)c2))
-			return true;
-	}
-	return false;
 }
 
 static void tp_apply_wlan_band_obj(struct tp_peer_ctx *peer,
@@ -4990,8 +5007,10 @@ static int tp_process_tlvs(const struct zmesh_mod_host_api *host,
 				if (sub == 0x93U && sl > 0U && node) {
 					char m_cand[48];
 					tp_sanitize_text(v + 6U, sl, m_cand, sizeof(m_cand));
-					if (m_cand[0])
+					if (m_cand[0]) {
 						tp_copy_str(node->model, sizeof(node->model), m_cand);
+						tp_mark_wifi7_caps(peer, node);
+					}
 				} else if (sub == 0x6AU) {
 					if (was_decrypted) {
 						if (peer->sub6a_len + (size_t)sl <= sizeof(peer->sub6a_buf)) {

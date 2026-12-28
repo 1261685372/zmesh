@@ -490,6 +490,23 @@ static void test_wifi6_wifi7_mode_and_mediatype_0118(void)
 				       "{\"method\":\"set\",\"wireless\":{\"wlan_host_5g\":{\"mode\":\"12\"}}}",
 				       strlen("{\"method\":\"set\",\"wireless\":{\"wlan_host_5g\":{\"mode\":\"12\"}}}")));
 
+		/* 5b. wlan_get arriving BEFORE dev_info on cold-boot TL-7DR6430 still marks eht_capable once dev_info arrives */
+		{
+			const char *j_dev = "{\"device_info\":{\"info\":{\"device_model\":\"TL-7DR6430\"}}}";
+			memset(&node.radios[0], 0, sizeof(node.radios[0]));
+			node.radio_count = 0U;
+			peer->eht_5g_seen = false;
+			peer->wlan_mode_5g[0] = '\0';
+			snprintf(node.model, sizeof(node.model), "TPDS-Agent");
+			assert(parse_json(j_ax, &root));
+			tp_parse_wlan_json(peer, &node, &root);
+			assert(node.radio_count == 1U && !node.radios[0].eht_capable && !peer->eht_5g_seen);
+			assert(parse_json(j_dev, &root));
+			tp_parse_dev_info_json(peer, &node, &root);
+			assert(strcmp(node.model, "TL-7DR6430") == 0);
+			assert(node.radios[0].eht_capable && peer->eht_5g_seen);
+		}
+
 		/* 6. Unpolled Wi-Fi 7 peer (wlan_mode_5g="") omits mode on pure BW change, emits mode on gen switch */
 		peer->wlan_mode_5g[0] = '\0';
 		snprintf(node.radios[0].htmode, sizeof(node.radios[0].htmode), "EHT160");

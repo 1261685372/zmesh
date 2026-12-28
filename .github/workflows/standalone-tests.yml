@@ -8,7 +8,9 @@ on:
       - 'zmesh/src/**'
       - 'zmesh/include/**'
       - 'zmesh/tests/**'
+      - 'zmesh/files/**'
       - 'zmesh/Makefile.standalone'
+      - 'luci-app-zmesh/**'
       - '.github/workflows/standalone-tests.yml'
   pull_request:
     branches: [ main ]
@@ -16,7 +18,9 @@ on:
       - 'zmesh/src/**'
       - 'zmesh/include/**'
       - 'zmesh/tests/**'
+      - 'zmesh/files/**'
       - 'zmesh/Makefile.standalone'
+      - 'luci-app-zmesh/**'
       - '.github/workflows/standalone-tests.yml'
 
 jobs:

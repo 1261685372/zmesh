@@ -722,40 +722,42 @@ static zmesh_err_t zte_oem_exec_action(const struct zmesh_mod_host_api *host,
 		/* If caller did not specify src_bssid (e.g. LuCI kick RPC only
 		 * passes sta_mac), send 0x8016 for every verified radio BSSID so
 		 * the STA is kicked regardless of which band it is on. */
-		for (i = 0U; i < target->radio_count && i < ZMESH_MAX_RADIOS; ++i) {
-			const uint8_t *bssid = NULL;
-			struct zmesh_cmdu_writer w;
-			uint8_t ac_tlv[16];
+		{
+			uint8_t lim = (!zmesh_mac_is_zero(act->src_bssid)) ? 1U :
+				      ((target->radio_count < ZMESH_MAX_RADIOS) ? target->radio_count : ZMESH_MAX_RADIOS);
+			for (i = 0U; i < lim; ++i) {
+				const uint8_t *bssid = NULL;
+				struct zmesh_cmdu_writer w;
+				uint8_t ac_tlv[16];
 
-			if (!zmesh_mac_is_zero(act->src_bssid)) {
-				bssid = act->src_bssid;
-			} else if (target->radios[i].bssid_verified &&
-				   !zmesh_mac_is_zero(target->radios[i].bssid)) {
-				bssid = target->radios[i].bssid;
-			} else {
-				continue;
+				if (!zmesh_mac_is_zero(act->src_bssid)) {
+					bssid = act->src_bssid;
+				} else if (target->radios[i].bssid_verified &&
+					   !zmesh_mac_is_zero(target->radios[i].bssid)) {
+					bssid = target->radios[i].bssid;
+				} else {
+					continue;
+				}
+				memset(ac_tlv, 0, sizeof(ac_tlv));
+				memcpy(ac_tlv, bssid, 6U);
+				ac_tlv[6] = ctrl;
+				ac_tlv[7] = (uint8_t)((valid_sec >> 8) & 0xFFU);
+				ac_tlv[8] = (uint8_t)(valid_sec & 0xFFU);
+				ac_tlv[9] = 0x01U;
+				memcpy(ac_tlv + 10, act->sta_mac, 6U);
+				len = 0U;
+				zmesh_cmdu_init(&w, buf, sizeof(buf), ZMESH_CMDU_CLIENT_ASSOC_CTRL,
+						host->next_mid ? host->next_mid(host->host_ctx) : g_zte_mid++,
+						ZMESH_1905_FLAG_LAST_FRAG);
+				if (zmesh_cmdu_put_tlv(&w, ZMESH_TLV_CLIENT_ASSOC_CTRL,
+						       ac_tlv, (uint16_t)sizeof(ac_tlv)) != ZMESH_OK)
+					return ZMESH_ERR_NOSPC;
+				if (zmesh_cmdu_finish(&w, &len) != ZMESH_OK)
+					return ZMESH_ERR_NOSPC;
+				last_rc = (zmesh_err_t)host->send_l2(host->host_ctx, target->al_mac,
+								     ZMESH_ETH_P_1905, buf, len);
+				sent++;
 			}
-			memset(ac_tlv, 0, sizeof(ac_tlv));
-			memcpy(ac_tlv, bssid, 6U);
-			ac_tlv[6] = ctrl;
-			ac_tlv[7] = (uint8_t)((valid_sec >> 8) & 0xFFU);
-			ac_tlv[8] = (uint8_t)(valid_sec & 0xFFU);
-			ac_tlv[9] = 0x01U;
-			memcpy(ac_tlv + 10, act->sta_mac, 6U);
-			len = 0U;
-			zmesh_cmdu_init(&w, buf, sizeof(buf), ZMESH_CMDU_CLIENT_ASSOC_CTRL,
-					host->next_mid ? host->next_mid(host->host_ctx) : g_zte_mid++,
-					ZMESH_1905_FLAG_LAST_FRAG);
-			if (zmesh_cmdu_put_tlv(&w, ZMESH_TLV_CLIENT_ASSOC_CTRL,
-					       ac_tlv, (uint16_t)sizeof(ac_tlv)) != ZMESH_OK)
-				return ZMESH_ERR_NOSPC;
-			if (zmesh_cmdu_finish(&w, &len) != ZMESH_OK)
-				return ZMESH_ERR_NOSPC;
-			last_rc = (zmesh_err_t)host->send_l2(host->host_ctx, target->al_mac,
-							     ZMESH_ETH_P_1905, buf, len);
-			sent++;
-			if (!zmesh_mac_is_zero(act->src_bssid))
-				break;
 		}
 		return (sent > 0U) ? last_rc : ZMESH_ERR_NOENT;
 	}
