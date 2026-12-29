@@ -246,7 +246,7 @@ DAEMON_SRCS := \
 	$(PKG_BUILD_DIR)/src/daemon/zmesh_rpc.c \
 	$(PKG_BUILD_DIR)/src/daemon/zmeshd_main.c
 
-DYN_MODS := easymesh tplink_tpds zte_oem zml2 zmesh_ext owrt_ubus aimesh
+DYN_MODS := easymesh tplink_tpds zte_oem zml2 zmesh_ext owrt_ubus aimesh xxeasymesh
 
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
