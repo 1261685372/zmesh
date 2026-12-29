@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
 # 手动触发云编译：使用官方 OpenWrt SDK 交叉编译 ZMesh 主控端软件包
-#   - zmeshd-ir / zmeshd / zmesh-ctl / zmesh-mod-*（7 个协议模块 .so）
+#   - zmeshd-ir / zmeshd / zmesh-ctl / zmesh-mod-*（8 个协议模块 .so）
 #   - luci-app-zmesh + luci-i18n-zmesh-zh-cn（简体中文语言包）
 #     二者均为 LUCI_PKGARCH:=all / PKGARCH:=all，与包架构无关：
 #     因此放在独立的 luci 作业中，每个发行系列只编译一次，
@@ -50,7 +50,7 @@ on:
         type: boolean
         default: true
       build_full:
-        description: '全量模式（CONFIG_ZMESH_BUILD_FULL：7 个协议模块静态编入 zmeshd-ir）'
+        description: '全量模式（CONFIG_ZMESH_BUILD_FULL：8 个协议模块静态编入 zmeshd-ir）'
         type: boolean
         default: true
       enable_dlopen:
@@ -345,7 +345,7 @@ jobs:
             echo "CONFIG_PACKAGE_zmeshd-ir=m"
             echo "CONFIG_PACKAGE_zmeshd=m"
             echo "CONFIG_PACKAGE_zmesh-ctl=m"
-            for mod in easymesh tplink-tpds zte-oem zml2 zmesh-ext owrt-ubus aimesh; do
+            for mod in easymesh tplink-tpds zte-oem zml2 zmesh-ext owrt-ubus aimesh xxeasymesh; do
               echo "CONFIG_PACKAGE_zmesh-mod-${mod}=m"
             done
             if [ "$BUILD_FULL" = "true" ]; then
