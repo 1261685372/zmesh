@@ -2,7 +2,7 @@
 # Standalone POSIX C11 build for zmeshd + zmeshd-ir + zmesh-ctl
 #
 # Supports BOTH pruned OEM-only builds (zero zmesh-agent/zmesh-ext/zero-inject!) and full builds:
-#   Full build (default, all 7 modules):
+#   Full build (default, all 8 modules):
 #     make -f Makefile.standalone all
 #   Pruned build (e.g. EasyMesh + TP-Link builtin, ZTE OEM dynamic .so, NO zmesh_ext/owrt_ubus/aimesh):
 #     make -f Makefile.standalone ZMESH_BUILTIN_MODS="easymesh tplink_tpds" ZMESH_DYN_MODS="zte_oem" all

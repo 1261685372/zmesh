@@ -34,13 +34,14 @@ endef
 # run time. The struct grows between releases, so only packages of the same
 # release may be installed together: zmeshd and the modules require this very
 # zmeshd-ir, and zmeshd-ir refuses the older zmeshd that did not say so yet
-# (apk only, opkg has no versioned conflict here).
-ZMESH_REL:=$(PKG_VERSION)-r$(PKG_RELEASE)
+# (apk only, opkg has no versioned conflict here). Use OpenWrt's $(VERSION)
+# (set by Package/Default) so both 23.05 (1.1.0-31) and 24.10+/25.12 (1.1.0-r31)
+# match their own emitted package Version exactly.
 
 define Package/zmeshd-ir
   $(call Package/zmesh/Default)
   TITLE:=ZMesh Modular IR Protocol Translator (libzmeshd_ir + profiles)
-  EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!zmeshd (<$(ZMESH_REL)))
+  EXTRA_DEPENDS:=$(if $(CONFIG_USE_APK),!zmeshd (<$(VERSION)))
   DEPENDS:=+ZMESH_ZTE_ROOMPON:libjson-c +ZMESH_ZTE_ROOMPON:zlib
 endef
 
@@ -48,7 +49,8 @@ define Package/zmeshd-ir/description
   Stateless bidirectional protocol & device-profile IR translator (libzmeshd_ir.so)
   supporting WFA EasyMesh R1-R3+ (IEEE 1905.1a), TP-Link TPDS (00:0A:EB),
   ZTE OEM (00:19:C6), ZML2, ZMesh-Ext v1 (02:5A:4D), agentless OpenWrt ubus-HTTP,
-  and ASUS AiMesh (F8:32:E4). Supports compile-time pruning or dynamic .so modules.
+  ASUS AiMesh (F8:32:E4), and XxEasyMesh (H3C/Realtek). Supports compile-time
+  pruning or dynamic .so modules.
 endef
 
 define Package/zmeshd-ir/config
@@ -116,7 +118,7 @@ define Package/zmeshd
   $(call Package/zmesh/Default)
   TITLE:=ZMesh Controller Daemon (zmeshd)
   DEPENDS:=+ip-bridge +zmeshd-ir +ucode-mod-nl80211
-  EXTRA_DEPENDS:=zmeshd-ir (=$(ZMESH_REL))
+  EXTRA_DEPENDS:=zmeshd-ir (=$(VERSION))
 endef
 
 define Package/zmeshd/description
@@ -139,7 +141,7 @@ define Package/zmesh-mod-$(1)
   $$(call Package/zmesh/Default)
   TITLE:=zmeshd-ir Dynamic Module: $(2)
   DEPENDS:=+zmeshd-ir $(4)
-  EXTRA_DEPENDS:=zmeshd-ir (=$$(ZMESH_REL))
+  EXTRA_DEPENDS:=zmeshd-ir (=$$(VERSION))
 endef
 
 define Package/zmesh-mod-$(1)/install

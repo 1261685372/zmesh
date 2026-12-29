@@ -154,6 +154,9 @@ static void test_translator_routing(const char *mod_dir, const char *prof_dir)
 	assert(!zmeshd_ir_has_capability(&ctx, ZMESH_MOD_CAP_AGENTLESS_L3));
 	printf("[PASS] Pruned build verified: owrt_ubus & aimesh excluded cleanly\n");
 #endif
+#ifndef ZMESH_BUILTIN_MOD_XXEASYMESH
+	assert(zmeshd_ir_find_module(&ctx, "xxeasymesh") == NULL);
+#endif
 
 	/* Dynamically load remaining .so / .dylib modules + JSON profiles */
 	(void)zmeshd_ir_scan_module_dir(&ctx, mod_dir);
@@ -165,6 +168,7 @@ static void test_translator_routing(const char *mod_dir, const char *prof_dir)
 	assert(zmeshd_ir_find_module(&ctx, "zmesh_ext") != NULL);
 	assert(zmeshd_ir_find_module(&ctx, "owrt_ubus") != NULL);
 	assert(zmeshd_ir_find_module(&ctx, "aimesh") != NULL);
+	assert(zmeshd_ir_find_module(&ctx, "xxeasymesh") != NULL);
 	assert(zmeshd_ir_has_capability(&ctx, ZMESH_MOD_CAP_AGENTLESS_L3));
 
 	/* Verify BPF EtherType collector dynamically picks up both 0x893A and 0x88CC */
