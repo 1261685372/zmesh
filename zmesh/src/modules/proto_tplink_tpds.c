@@ -2095,7 +2095,7 @@ static void tp_wsc_send_reply(const struct zmesh_mod_host_api *host,
 			   rx_mid, 0U, g_wsc_tlvs, toff);
 }
 
-static void tp_handle_wsc_m1(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_handle_wsc_m1(const struct zmesh_mod_host_api *host,
 			     const uint8_t src_mac[6], const uint8_t al_mac[6],
 			     const uint8_t *opt_ruid, uint16_t rx_mid,
 			     const uint8_t *m1, size_t m1_len)
@@ -2235,7 +2235,7 @@ out:
 	zmesh_wipe_secret(kw_key, sizeof(kw_key));
 }
 
-static void tp_handle_wsc_m3(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_handle_wsc_m3(const struct zmesh_mod_host_api *host,
 			     const uint8_t src_mac[6], uint16_t rx_mid,
 			     const uint8_t *m3, size_t m3_len)
 {
@@ -2312,7 +2312,7 @@ static void tp_handle_wsc_m3(const struct zmesh_mod_host_api *host,
 	tp_wsc_send_reply(host, src_mac, rx_mid, s->has_ruid ? s->ruid : NULL, g_wsc_msg, moff);
 }
 
-static void tp_handle_wsc_m5(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_handle_wsc_m5(const struct zmesh_mod_host_api *host,
 			     const uint8_t src_mac[6], uint16_t rx_mid,
 			     const uint8_t *m5, size_t m5_len)
 {
@@ -2408,7 +2408,7 @@ static void tp_handle_wsc_m5(const struct zmesh_mod_host_api *host,
 	tp_wsc_send_reply(host, src_mac, rx_mid, s->has_ruid ? s->ruid : NULL, g_wsc_msg, moff);
 }
 
-static void tp_handle_wsc_m7(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_handle_wsc_m7(const struct zmesh_mod_host_api *host,
 			     const uint8_t src_mac[6], uint16_t rx_mid,
 			     const uint8_t *m7, size_t m7_len)
 {
@@ -2508,7 +2508,7 @@ static void tp_handle_wsc_m7(const struct zmesh_mod_host_api *host,
 	tp_wsc_send_reply(host, src_mac, rx_mid, s->has_ruid ? s->ruid : NULL, g_wsc_msg, moff);
 }
 
-static void tp_handle_wsc_done(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_handle_wsc_done(const struct zmesh_mod_host_api *host,
 			       const uint8_t src_mac[6], uint16_t rx_mid,
 			       const uint8_t *msg, size_t msg_len)
 {
@@ -3835,7 +3835,7 @@ static uint16_t tp_norm_1905_rate_mbps(uint32_t raw)
  *  - b0[10..13] holds 00 00 <frac> <int8_dbm> LE signed Q8.8 RSSI dBm
  *  - b0[14..17] (ul_raw) holds exact negotiated PHY Mbps
  */
-static void tp_parse_tlv_0x96(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_parse_tlv_0x96(const struct zmesh_mod_host_api *host,
 			      struct tp_peer_ctx *peer,
 			      const struct zmesh_node_ir *node,
 			      const uint8_t *v, size_t l)
@@ -4071,7 +4071,7 @@ static void tp_handle_sub6a_json(const struct zmesh_mod_host_api *host,
 	}
 }
 
-static void tp_handle_vendor_sub(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_handle_vendor_sub(const struct zmesh_mod_host_api *host,
 				 struct tp_peer_ctx *peer,
 				 struct zmesh_node_ir *node,
 				 const uint8_t src_mac[6], uint16_t mid,
@@ -4418,7 +4418,7 @@ static zmesh_err_t tplink_lower_intent(const struct zmesh_node_ir *target,
 
 /* FG-ZRM-07: Plaintext 0x8014 lower_roam is disabled on TP-Link TPDS; steering uses encrypted 0x4A via exec_action. */
 
-static void tp_send_topo_response(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_send_topo_response(const struct zmesh_mod_host_api *host,
 				  const struct tp_peer_ctx *peer,
 				  const uint8_t src_mac[6], uint16_t mid,
 				  bool encrypted)
@@ -4577,7 +4577,7 @@ static bool tp_put_eth_link_metrics(const struct zmesh_mod_host_api *host,
 	return true;
 }
 
-static void tp_handle_link_metric_query(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_handle_link_metric_query(const struct zmesh_mod_host_api *host,
 					const struct tp_peer_ctx *peer,
 					const uint8_t src_mac[6], uint16_t mid,
 					const uint8_t *tlv_buf, size_t tlv_len,
@@ -4673,7 +4673,7 @@ static void tp_handle_link_metric_query(const struct zmesh_mod_host_api *host,
 	}
 }
 
-static void tp_send_ap_cap_report(const struct zmesh_mod_host_api *host,
+static __attribute__((noinline)) void tp_send_ap_cap_report(const struct zmesh_mod_host_api *host,
 				  const struct tp_peer_ctx *peer,
 				  const uint8_t src_mac[6], uint16_t mid,
 				  bool encrypted)
